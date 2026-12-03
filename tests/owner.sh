@@ -134,13 +134,17 @@ out=$(polkit_asks "$first") && fail "polkit answered yes for $user, though there
 [[ $out == *"requires authentication but no agent is available"* ]] || fail "polkit did not ask for authentication: $out"
 pass "sudo works with the password from /run/secrets/password, which the journal doesn't contain, and asks for it; polkit refuses; no passwordless rule, idle.lock untouched"
 
-# lib/seccomp.json allows the namespaces Chromium's sandbox makes; with
-# Docker's default profile it crashes at start.
-out=$(cexec "$first" runuser -u "$user" -- env HOME=/tmp/chromium-test \
-  chromium --headless=new --dump-dom 'data:text/html,<p>sandboxed</p>' 2>&1) ||
-  fail "Chromium failed in the container: $out"
-grep -F '<p>sandboxed</p>' >/dev/null <<<"$out" || fail "Chromium did not render the page: $out"
-pass "Chromium runs with its sandbox (lib/seccomp.json)"
+# lib/seccomp.json allows the namespaces the browser's sandbox makes; with
+# Docker's default profile it crashes at start. Omarchy's browser is Google
+# Chrome since 4.6 and Chromium before.
+browser=$(cexec "$first" sh -c 'command -v google-chrome-stable || command -v chromium') ||
+  fail "neither Google Chrome nor Chromium is installed"
+browser=${browser##*/}
+out=$(cexec "$first" runuser -u "$user" -- env HOME=/tmp/browser-test \
+  "$browser" --headless=new --dump-dom 'data:text/html,<p>sandboxed</p>' 2>&1) ||
+  fail "$browser failed in the container: $out"
+grep -F '<p>sandboxed</p>' >/dev/null <<<"$out" || fail "$browser did not render the page: $out"
+pass "$browser runs with its sandbox (lib/seccomp.json)"
 # The namespaces it allows don't reach netfilter: in a user and network
 # namespace of its own, the owner gets a route netlink socket but no
 # NETLINK_NETFILTER one, even with the protocol's upper 32 bits set.

@@ -1,8 +1,8 @@
 # The container's desktop: Omarchy's Hyprland for the owner, under uwsm, in a
 # logind session, on the DRM card the container was given. It takes the place
-# of Omarchy's display manager, sddm, which is skipped in a container. The
-# steps, how the card is chosen, and when the session refuses a GPU:
-# /usr/lib/omanywhere/session.
+# of Omarchy's display manager (greetd, or sddm before Omarchy 4.6), which is
+# skipped in a container. The steps, how the card is chosen, and when the
+# session refuses a GPU: /usr/lib/omanywhere/session.
 [Unit]
 Description=Omanywhere desktop session
 Documentation=file:/usr/lib/omanywhere/session
