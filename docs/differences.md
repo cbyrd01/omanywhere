@@ -64,10 +64,11 @@ Skipped in a container (`ConditionVirtualization=!container`), unchanged elsewhe
 |---|---|
 | `bluetooth` | The host owns the radios. |
 | `docker.service`, `docker.socket` | Docker can't run in an unprivileged container. |
+| `greetd` (Omarchy 4.6 on), `sddm` (before) | `omanywhere-session` starts the desktop instead. greetd's start waits for a DRM driver to take over and never ends; sddm would wait for a seat it can't see. |
 | `limine-snapper-sync`, `snapper-cleanup` (service and timer) | No boot menu, and the root is overlayfs. |
 | `linux-modules-cleanup` | No kernel in the image. |
 | `power-profiles-daemon`, `upower` | The host manages power. upower's sandbox also needs a user namespace. |
-| `sddm` | `omanywhere-session` starts the desktop instead. sddm would wait for a seat it can't see. |
+| `rtkit-daemon` (Omarchy 4.6 on) | Realtime scheduling needs `CAP_SYS_NICE`, which Docker's default capabilities leave out. Its clients run without realtime priority. |
 | `systemd-oomd` (service and socket) | The host's OOM killer covers the container. |
 | `systemd-resolved` (service and sockets) | Docker supplies `/etc/resolv.conf`. |
 | `ufw` | The host's firewall governs, and netfilter needs `NET_ADMIN`. |
@@ -82,7 +83,7 @@ Changed or added:
 | sshd requires and starts after `omanywhere-owner` | Arch | ssh starts once the owner exists. |
 | `sshdgenkeys` makes one ed25519 key in `/var/lib/omanywhere/ssh` | Arch | The host key lives in the state volume. |
 | `omanywhere-owner.service` | new | Makes the owner account each boot (see [Accounts](#accounts-sudo-and-polkit)). |
-| `omanywhere-session.service` | new, in sddm's place | The desktop: Hyprland under uwsm, in a logind session on seat0. `Restart=always`, at most 5 starts a minute. Each start restarts a running sshd so new logins get the card's gliff settings. |
+| `omanywhere-session.service` | new, in the display manager's place | The desktop: Hyprland under uwsm, in a logind session on seat0. `Restart=always`, at most 5 starts a minute. Each start restarts a running sshd so new logins get the card's gliff settings. |
 | A preset enables those two units and sshd | Arch | Arch packages don't enable their units. |
 | tmpfiles makes `/var/lib/omanywhere` and an empty machine-id | Arch | A state volume can start empty. |
 

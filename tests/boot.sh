@@ -45,11 +45,18 @@ state=$(wait_running "$name" 120) || fail "systemd did not reach running or degr
 wait_settled "$name" 60 || fail "systemd still had jobs queued 60 s after boot"
 pass "systemd finished booting: $state"
 
-# Omarchy 4.5 is built for Hyprland 0.56, which Omarchy's stable mirror serves.
-# Anything else means the build drifted back to Arch's live mirrors.
+# Each Omarchy release is built for one Hyprland series, which Omarchy's mirror
+# for its channel serves. Any other series means the build drifted to Arch's
+# live mirrors. A new Omarchy release needs its series added here.
 packages=$(cexec "$name" pacman -Q omarchy hyprland 2>/dev/null) || fail "omarchy or hyprland is not installed: $packages"
 { read -r _ omarchy_version && read -r _ hyprland_version; } <<<"$packages"
-[[ $hyprland_version == 0.56.* ]] || fail "expected Hyprland 0.56.x from Omarchy's stable mirror, got $hyprland_version"
+case $omarchy_version in
+  4.5.*) hyprland_series=0.56 ;;
+  4.6.*) hyprland_series=0.57 ;;
+  *) fail "omarchy $omarchy_version: which Hyprland series is it built for? Add it to tests/boot.sh" ;;
+esac
+[[ $hyprland_version == "$hyprland_series".* ]] ||
+  fail "expected Hyprland $hyprland_series.x for omarchy $omarchy_version from Omarchy's mirror, got $hyprland_version"
 pass "omarchy $omarchy_version, hyprland $hyprland_version"
 
 # omarchy-provision-hardware retires the build manifest on the first boot,
@@ -71,9 +78,14 @@ pass "first-boot pacman keyring made, with Omarchy's key"
 # replaces it, and with no DRM card (none is given here) the session is
 # skipped, not failed, and says which device is missing in the journal and in
 # docker logs. tests/desktop.sh runs it on a card.
-[[ $(cexec "$name" systemctl show -P ConditionResult sddm.service) == no ]] ||
-  fail "sddm.service was not skipped by its container condition"
-pass "sddm.service skipped in the container"
+# Whichever unit Omarchy enabled as display-manager.service (sddm before 4.6,
+# greetd since) must be one container-units skips.
+dm=$(cexec "$name" systemctl show -P Id display-manager.service)
+[[ -n $dm && $dm != display-manager.service ]] ||
+  fail "no display manager enabled: Omarchy's login changed, check container-units"
+[[ $(cexec "$name" systemctl show -P ConditionResult "$dm") == no ]] ||
+  fail "$dm, Omarchy's display manager, was not skipped by a container condition (package/omanywhere/container-units)"
+pass "$dm, Omarchy's display manager, skipped in the container"
 session=$(cexec "$name" systemctl show -P ActiveState,Result omanywhere-session.service | paste -sd ' ')
 [[ $session == "inactive exec-condition" ]] ||
   fail "with no DRM card, omanywhere-session.service is '$session', not 'inactive exec-condition'"

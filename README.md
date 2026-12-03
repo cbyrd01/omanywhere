@@ -72,7 +72,7 @@ Estimates for one desktop, not yet tested at these limits:
 ## How it works
 
 - A systemd unit starts Omarchy's Hyprland for the owner, under uwsm in a logind session,
-  where a stock install would start sddm.
+  where a stock install would start its display manager (greetd, or sddm before 4.6).
 - Hyprland needs a DRM card even with no screen. On a GPU, the card's connectors are the
   host's displays, so the session keeps Hyprland off them and draws on a headless output. On
   a CPU-only host, the container's vkms card is its monitor.

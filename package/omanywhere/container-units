@@ -14,10 +14,12 @@
 bluetooth.service               no Bluetooth controller in a container; the host owns the radios
 docker.service                  Docker inside an unprivileged container can't work (no cgroup delegation, mounts or iptables)
 docker.socket                   would start docker.service (above) on first use
+greetd.service                  Omarchy's display manager since 4.6; omanywhere-session.service starts the desktop instead. Its start waits for a real DRM driver to take over (omarchy-system-wait-drm), so in a container it never finishes, and on the host's card its greeter would take the host's displays
 limine-snapper-sync.service     no Limine boot menu or btrfs snapshots in a container; the host boots the machine
 linux-modules-cleanup.service   no kernel in the image; the container runs on the host's kernel and modules
 power-profiles-daemon.service   the host manages power; a container can't set CPU or platform power profiles
-sddm.service                    omanywhere-session.service starts the desktop instead; sddm waits for a graphical seat, which logind can't see in a container (no udev), and on one its greeter would take the host's displays
+rtkit-daemon.service            grants realtime scheduling with CAP_SYS_NICE, which Docker's default capabilities leave out, so it exits at start (cap_set_proc fails) and each D-Bus activation fails again; its clients run without realtime priority, as without rtkit
+sddm.service                    Omarchy's display manager before 4.6; omanywhere-session.service starts the desktop instead. sddm waits for a graphical seat, which logind can't see in a container (no udev), and on one its greeter would take the host's displays
 snapper-cleanup.service         no btrfs snapshots in a container (the root is overlayfs), so nothing to clean up
 snapper-cleanup.timer           starts snapper-cleanup.service (above)
 systemd-oomd.service            the host's OOM handling covers the container, whose memory limit Docker sets
