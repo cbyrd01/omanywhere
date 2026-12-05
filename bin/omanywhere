@@ -500,6 +500,15 @@ owner_line() {
   esac
 }
 
+# patches_line: the upstream fixes a patched image carries, from its copy of
+# patches/ (patches/README.md), such as "omacom/gliff#110, omacom/gliff#92";
+# nothing for a stock image.
+patches_line() {
+  cexec sh -c 'cat /usr/share/omanywhere/patches/*/*.patch' 2>/dev/null |
+    sed -n 's|^Upstream: https://github.com/\([^/]*/[^/]*\)/pull/\([0-9]*\).*|\1#\2|p' |
+    paste -sd , | sed 's/,/, /g'
+}
+
 # desktop_line: the desktop session, for status: running (on which card),
 # skipped (with the session's reason: no card, or a refused DRM master),
 # or another state with its last message.
@@ -814,6 +823,9 @@ print_status() {
     local health
     health=$(health_line)
     [[ -z $health ]] || printf '%-10s %s\n' health "$health"
+    local patches
+    patches=$(patches_line)
+    [[ -z $patches ]] || printf '%-10s %s\n' patches "$patches (patches/README.md)"
   fi
   [[ -z $port ]] || printf '%-10s %s\n' ssh "$(endpoint) (Host $container: omanywhere ssh-config $name)"
   local dir

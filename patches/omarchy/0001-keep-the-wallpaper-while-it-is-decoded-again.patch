@@ -1,0 +1,48 @@
+Fix: Keep the desktop's wallpaper on screen while it is decoded at a new size
+Upstream: https://github.com/omacom/omarchy/pull/14084 (in part)
+Author: Omanywhere, taking the retainWhileLoading part of sprajs's
+omacom/omarchy#14084 (head e2f86cc919b0623827e54e34eb1c64877ce5b6ea), which
+adds the same property and sets it in the same place
+License: MIT, as Omarchy
+Drop when: Omarchy ships retainWhileLoading on the desktop background
+
+Since omacom/omarchy#17229 (in 4.6.0) the background no longer reloads when
+a screen moves, but a change of size or scale still decodes the wallpaper
+again at the new size, and the Image shows nothing until that decode is
+ready: about 0.2 s of black on each resize of a gliff window. Qt Quick's
+Image.retainWhileLoading keeps the old frame up meanwhile. As in the pull
+request, the desktop background sets it and the lock screen keeps the
+default. The pull request's changes to instant wallpaper switching, still
+under review, are left out.
+
+--- a/shell/plugins/background/Background.qml
++++ b/shell/plugins/background/Background.qml
+@@ -530,6 +530,7 @@
+         version: root.reloadVersion
+         cached: true
+         constrainDecode: true
++        retainWhileLoading: true
+         decodeSize: panel.decodeSize(root.displayedBackground)
+         onFailedChanged: if (failed) root.recoverBackground(path)
+         onReadyChanged: panel.readyFrames = 0
+--- a/shell/Ui/BackgroundMedia.qml
++++ b/shell/Ui/BackgroundMedia.qml
+@@ -19,6 +19,10 @@
+   // than decoding at the file's native size first.
+   property bool constrainDecode: false
+   property size decodeSize: Qt.size(0, 0)
++  // Keep showing the decoded frame while a new decode loads, as when the
++  // screen's size or scale changes. Opt-in: the desktop sets it, the lock
++  // keeps its default (omacom/omarchy#14084).
++  property bool retainWhileLoading: false
+   readonly property var current: imageLoader.item
+   readonly property bool ready: current ? current.ready : false
+   // The file behind path could not be loaded, as when it was deleted.
+@@ -44,6 +48,7 @@
+       source: !root.constrainDecode || root.decodeSize.width > 0 ? root.imageUrl : ""
+       fillMode: Image.PreserveAspectCrop
+       asynchronous: true
++      retainWhileLoading: root.retainWhileLoading
+       cache: root.cached
+       sourceSize.width: root.constrainDecode ? root.decodeSize.width : (root.version > 0 ? width : 0)
+       sourceSize.height: root.constrainDecode ? root.decodeSize.height : (root.version > 0 ? height : 0)

@@ -42,7 +42,11 @@ make test-host-vm # bin/omanywhere-host setup and --gpu vkms in the KVM guest, o
                   # (tests/host.sh; the guest's disk is a throwaway overlay)
 ```
 
-CI runs `make lint` and `make test` only, because its runners have no GPU, DRM card or
+Every `make` target takes `PATCHES=1` for the patched image, `omanywhere:dev-patched`
+([patches/README.md](patches/README.md)), such as `make image PATCHES=1` and
+`make test-gliff PATCHES=1`.
+
+CI runs `make lint`, and `make test` on the stock and the patched image, only, because its runners have no GPU, DRM card or
 `/dev/kvm`. A pull request that touches the desktop session, the GPU paths or gliff should
 include the results of the legs that need a device:
 

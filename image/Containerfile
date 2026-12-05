@@ -4,8 +4,13 @@
 # `docker build -f image/Containerfile .` from the repository root (the build
 # context; .dockerignore keeps it to what the build reads). The package stage
 # builds omanywhere, our one package; the system stage installs Omarchy the
-# way Omarchy builds its own images, then omanywhere; the final stage copies
-# its root into an empty image, so no build layer or leftover ships.
+# way Omarchy builds its own images, then omanywhere; the root stage seals it;
+# the final stage copies its root into an empty image, so no build layer or
+# leftover ships.
+#
+# make image PATCHES=1 (--build-arg ROOT=patched) builds the patched image
+# instead: the system stage plus the upstream fixes in patches/ (the gliff and
+# patched stages; patches/README.md). The stock build never runs those stages.
 
 # Arch Linux's official image, pinned by digest; both build stages start from
 # it. `make verify-base` checks its cosign signature, and reads the ref from
@@ -16,6 +21,9 @@
 # to downgrade them. The snapshot's core.db was last modified 2026-10-22; the
 # build fails if any installed package is newer than its repository.
 ARG BASE_IMAGE=ghcr.io/archlinux/archlinux:base-20261021.0.614159@sha256:09d7c61fa6a0b6ec21020d75dec1cf901208ee601407fe6ef0f7988c05b94d19
+
+# The stage the root stage seals: system (stock) or patched.
+ARG ROOT=system
 
 # The omanywhere package, built from package/omanywhere with makepkg. Its own
 # stage from the same verified base, so base-devel never reaches the image.
@@ -42,6 +50,58 @@ RUN --mount=type=bind,source=package/omanywhere,target=/run/omanywhere-src \
     chown -R nobody:nobody /build && \
     cd /build && \
     runuser -u nobody -- env PKGDEST=/out makepkg --nodeps --noconfirm
+
+# gliff with the patches in patches/gliff, for the patched image only. The
+# release archive of the version Omarchy ships, checked against the sum in
+# patches/gliff/target, patched with no fuzz, and built by gliff's own
+# pkgbuild/PKGBUILD, as Omarchy's package is, with pkgrel 1.1 so that pacman
+# tells it from Omarchy's 0.4.3-1. Rust and the libraries come from Omarchy's
+# stable mirror of Arch. The crates come from crates.io, checked against
+# gliff's Cargo.lock, in a step of their own: the next step, which compiles,
+# runs the patched crates' tests and packages gliff, has no network. makepkg
+# and cargo run as nobody.
+FROM $BASE_IMAGE AS gliff
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
+    --mount=type=bind,source=patches/gliff,target=/run/patches \
+    echo 'Server = https://stable-mirror.omarchy.org/$repo/os/$arch' >/etc/pacman.d/mirrorlist && \
+    pacman-key --init && \
+    pacman-key --populate archlinux && \
+    pacman -Syu --noconfirm --needed base-devel rust && \
+    . /run/patches/target && \
+    curl -fsSL --retry 3 -o /tmp/gliff.tar.gz "$archive" && \
+    echo "$sha256  /tmp/gliff.tar.gz" | sha256sum --strict -c && \
+    install -d /build/gliff /build/cargo /out && \
+    tar -xzf /tmp/gliff.tar.gz -C /build/gliff --strip-components=1 && \
+    rm /tmp/gliff.tar.gz && \
+    for patch in /run/patches/*.patch; do \
+      patch -d /build/gliff -p1 --fuzz=0 --forward --no-backup-if-mismatch <"$patch"; \
+    done && \
+    cd /build/gliff/pkgbuild && \
+    version=${package#gliff } && \
+    cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1) && \
+    test "$cargo_version-$(sed -n 's/^pkgrel=//p' PKGBUILD)" = "$version" && \
+    sed -i "s/^pkgrel=.*/pkgrel=${version##*-}.1/" PKGBUILD && \
+    chown -R nobody:nobody /build /out && \
+    deps=$(runuser -u nobody -- makepkg --printsrcinfo | \
+      sed -n 's/^\t\(make\)\{0,1\}depends = //p' | sed 's/[<>=].*//; s/^cargo$/rust/') && \
+    test -n "$deps" && \
+    pacman -S --noconfirm --needed $deps && \
+    cd /build/gliff && \
+    runuser -u nobody -- env CARGO_HOME=/build/cargo cargo fetch --locked
+
+RUN --network=none \
+    --mount=type=bind,source=patches/gliff,target=/run/patches \
+    . /run/patches/target && \
+    cd /build/gliff && \
+    tests=() && for crate in $tested; do tests+=(-p "$crate"); done && \
+    runuser -u nobody -- env CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true \
+      cargo test --release --locked "${tests[@]}" && \
+    cd pkgbuild && \
+    runuser -u nobody -- env CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true PKGDEST=/out \
+      PACKAGER='Omanywhere patched build (patches/gliff)' makepkg --nodeps --noconfirm
 
 FROM $BASE_IMAGE AS system
 
@@ -147,6 +207,40 @@ RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
     --mount=type=bind,from=package,source=/out,target=/run/omanywhere-pkg \
     pacman -U --noconfirm /run/omanywhere-pkg/omanywhere-*.pkg.tar.zst
 
+# The patched image: the stock system, with the gliff built above and
+# Omarchy's shell patched in place under /usr/share/omarchy, with no fuzz.
+# Omarchy's plugin registry lets no user plugin stand in for a first-party one,
+# and rebuilding the whole omarchy package for a two-line change would replace
+# Omarchy's signed package with ours. Each part first checks that Omarchy
+# ships the version its patches were made for, and fails otherwise
+# (patches/README.md says what to do then). The image keeps a copy of
+# patches/ in /usr/share/omanywhere/patches, which bin/omanywhere status and
+# tests/boot.sh read.
+FROM system AS patched
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
+    --mount=type=bind,source=patches,target=/run/patches \
+    --mount=type=bind,from=gliff,source=/out,target=/run/gliff-pkg \
+    check() { \
+      . "/run/patches/$1/target"; \
+      local installed; installed=$(pacman -Q "$1"); \
+      [ "$installed" = "$package" ] || \
+        { echo "Omarchy ships $installed, and patches/$1 is for $package (patches/README.md)"; exit 1; }; \
+    } && \
+    check gliff && \
+    pacman -U --noconfirm /run/gliff-pkg/gliff-*.pkg.tar.zst && \
+    check omarchy && \
+    for patch in /run/patches/omarchy/*.patch; do \
+      patch -d /usr/share/omarchy -p1 --fuzz=0 --forward --no-backup-if-mismatch <"$patch"; \
+    done && \
+    cp -r /run/patches /usr/share/omanywhere/patches
+
+FROM $ROOT AS root
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
 # Seal: nothing that belongs to one machine. (The package cache was a cache
 # mount, so the image has none; tests/boot.sh checks.)
 # - An empty machine-id, kept in the state volume: /etc/machine-id is a
@@ -202,7 +296,7 @@ RUN rm -f /etc/ssh/ssh_host_* && \
     find /tmp /var/tmp -mindepth 1 -delete
 
 FROM scratch
-COPY --from=system / /
+COPY --from=root / /
 ENV container=docker
 STOPSIGNAL SIGRTMIN+3
 # Docker's health (docker ps, docker inspect): systemd running, sshd active,

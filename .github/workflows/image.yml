@@ -9,6 +9,7 @@ on:
       - bin/**
       - tests/**
       - scripts/**
+      - patches/**
       - tools/**
       - Makefile
       - LICENSE
@@ -28,6 +29,14 @@ concurrency:
 
 jobs:
   image:
+    # The stock image, and the patched one (make image PATCHES=1; patches/).
+    name: image${{ matrix.patches == '1' && ' (patched)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        patches: ['', '1']
+    env:
+      PATCHES: ${{ matrix.patches }}
     # Not ubuntu-latest (24.04, Docker 28.0.4): the run flags use
     # --security-opt writable-cgroups=true, which needs Docker 29.
     runs-on: ubuntu-26.04

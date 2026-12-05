@@ -24,7 +24,11 @@ secrets secrets-staged: tools
 hooks:
 	git config core.hooksPath .githooks
 
-IMAGE ?= omanywhere:dev
+# PATCHES=1: the patched image, omanywhere:dev-patched, with the upstream fixes
+# in patches/ (patches/README.md). Every target below takes it.
+PATCHES ?=
+patched := $(filter 1,$(PATCHES))
+IMAGE ?= omanywhere:dev$(if $(patched),-patched)
 # The base the Containerfile builds FROM, read from it so the ref lives in one place.
 BASE_IMAGE := $(shell awk -F= '/^ARG BASE_IMAGE=/ { print $$2; exit }' image/Containerfile)
 
@@ -33,7 +37,7 @@ verify-base: tools
 
 # The repository root is the build context (.dockerignore trims it).
 image: verify-base
-	docker build -f image/Containerfile -t $(IMAGE) .
+	docker build -f image/Containerfile $(if $(patched),--build-arg ROOT=patched) -t $(IMAGE) .
 
 # The legs that need no device. The desktop's and gliff's legs need a card or
 # /dev/kvm: test-desktop, test-desktop-vm, test-gliff and test-gliff-vm.

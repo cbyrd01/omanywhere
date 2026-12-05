@@ -37,10 +37,27 @@ License: GPL-3.0-or-later, as that package declares
 [image/keys/README.md](image/keys/README.md) says where the files were taken from and how they
 are checked.
 
+## `patches/gliff/*.patch`
+
+Changes to [gliff](https://github.com/omacom/gliff) from its open pull requests,
+[omacom/gliff#110](https://github.com/omacom/gliff/pull/110) by Unayung and
+[omacom/gliff#92](https://github.com/omacom/gliff/pull/92) by wynandt, rebased onto gliff
+0.4.3. Each file's header names its pull request and the commit it was taken from.
+
+- Copyright (c) 2026 Kevin McConnell, as gliff's `LICENSE`, and the pull requests' authors.
+- License: MIT, as gliff's.
+
+## `patches/omarchy/*.patch`
+
+Changes to [Omarchy](https://github.com/omacom/omarchy)'s shell, after
+[omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084) by sprajs, with lines of
+Omarchy's files as context. License: MIT, as Omarchy's.
+
 ## The image
 
 `make image` builds from Arch Linux's official image and installs Arch's and Omarchy's
-packages unmodified. Each package keeps its own license, found under `/usr/share/licenses` in
+packages unmodified. `make image PATCHES=1` also builds gliff from its source with
+`patches/gliff`, and patches two of Omarchy's files with `patches/omarchy`. Each package keeps its own license, found under `/usr/share/licenses` in
 the image. This repository redistributes none of them.
 
 Publishing a built image would add the obligation to offer the source of its GPL packages.

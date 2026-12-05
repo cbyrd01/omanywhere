@@ -57,6 +57,9 @@ what it can, names that volume, and keeps the config directory, which holds its 
 has one. The files of volumes made with `--data` stay in their directory either way.
 
 `OMANYWHERE_IMAGE` picks the image. The default is `omanywhere:dev`. `up` never pulls an image.
+`make image PATCHES=1` builds `omanywhere:dev-patched`, with the upstream fixes Omarchy hasn't
+released yet ([patches/README.md](../patches/README.md)). A desktop made from it has a
+`patches` line in `status` naming them.
 
 Of the container, only the two volumes outlive `down`. Anything installed in its root, such as
 packages, is gone, and the next `up` makes the container afresh from the image. That is how to

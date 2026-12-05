@@ -45,6 +45,25 @@ the container's warnings and errors, as `up` gives systemd a console.
 [docs/usage.md](docs/usage.md) covers every command and flag, access from other machines, and
 troubleshooting.
 
+## Patched builds
+
+`make image` builds stock Omarchy. `make image PATCHES=1` builds `omanywhere:dev-patched`
+instead: the same image plus fixes that Omarchy's projects have under review but haven't
+released, each an open upstream pull request ([patches/README.md](patches/README.md)). With
+Omarchy 4.6.0 they are:
+
+- gliff resizes the desktop to the client's window on Hyprland 0.57
+  ([omacom/gliff#110](https://github.com/omacom/gliff/pull/110)). The stock image keeps the
+  size the desktop started at.
+- gliff keeps that size across a config reload, such as a theme change
+  ([omacom/gliff#92](https://github.com/omacom/gliff/pull/92)).
+- The wallpaper stays on screen while the desktop changes size, instead of going black for
+  about 0.2 s ([omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part).
+
+`OMANYWHERE_IMAGE=omanywhere:dev-patched bin/omanywhere up NAME` starts a desktop from it.
+The build fails when Omarchy ships another gliff or Omarchy release than the patches were made
+for, and each patch goes once Omarchy releases its fix.
+
 ## Uses
 
 - A cloud desktop per person.
@@ -102,7 +121,9 @@ Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 1. **Omarchy stays stock.** Install the official `omarchy` packages from Omarchy's own signed
    repositories, unmodified. Add one package of our own (`omanywhere`) and change no file
-   Omarchy owns, as [try-omarchy](https://github.com/omacom/try-omarchy) does.
+   Omarchy owns, as [try-omarchy](https://github.com/omacom/try-omarchy) does. The one
+   exception is opt-in: the [patched build](#patched-builds) carries upstream fixes Omarchy
+   hasn't released yet, and `make image` has none of them.
 2. **Start from official images.** Arch Linux's official OCI image, pinned by digest and
    cosign-verified. Package signatures are always required.
 3. **Container best practice.** No `privileged` mode, no host cgroups, no host keys baked into
