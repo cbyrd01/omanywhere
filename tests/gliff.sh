@@ -7,12 +7,20 @@
 #      `gliff --headless omanywhere-NAME` runs, answers a client's hello with
 #      a protocol message on stdout within 10 s;
 #   3. `gliff-probe serve-test`, against a `gliff-server --listen ... --headless`
-#      the owner starts over ssh, decodes frames; both run in the container;
-#   4. ssh sessions get the gliff environment whichever of sshd and the
+#      the owner starts over ssh, decodes frames and passes every check it
+#      makes, among them that the server gave its headless output the size
+#      and scale the client asked for; both run in the container;
+#   4. that output keeps the client's mode across `hyprctl reload`;
+#   5. ssh sessions get the gliff environment whichever of sshd and the
 #      desktop session starts first, and when sshd is still starting as the
 #      session writes it.
 # Every wait is bounded: by a count, by timeout, or by the process it waits
 # on still running.
+#
+# Omarchy 4.6.0's gliff 0.4.3 fails 3 and 4 on Hyprland 0.57: it can't resize
+# a headless output there (omacom/gliff#110), nor give back the output's mode
+# after a config reload (omacom/gliff#92). The patched image carries both
+# fixes (make image PATCHES=1, patches/README.md).
 #
 # Usage: tests/gliff.sh (IMAGE defaults to omanywhere:dev).
 # OMANYWHERE_TEST_GPU (required) is bin/omanywhere up's --gpu: auto, nvidia
@@ -183,6 +191,11 @@ EOF
 indent <<<"$out"
 frames=$(sed -n 's/^RESULT decoded \([0-9]*\) frames.*/\1/p' <<<"$out")
 ((${frames:-0} > 0)) || fail "gliff-probe serve-test decoded no frames"
+# The probe prints a FAIL line for each check that fails, and can still exit 0
+# (on Omarchy 4.6's release candidates, the output scale).
+if failed=$(grep -E '^FAIL ' <<<"$out"); then
+  fail "gliff-probe serve-test: $failed"
+fi
 pipeline=$(grep -o 'using the [A-Z]* video pipeline' <<<"$out" | head -1) || pipeline=
 case ${OMANYWHERE_TEST_EXPECT_VIDEO:-} in
   gpu) [[ $pipeline == *GPU* ]] || fail "gliff-server did not use the GPU video pipeline (${pipeline:-none logged})" ;;
@@ -190,7 +203,59 @@ case ${OMANYWHERE_TEST_EXPECT_VIDEO:-} in
 esac
 pass "gliff-probe serve-test decoded $frames frames from gliff-server --listen --headless (${pipeline:-pipeline not logged})"
 
-# 4. Either order. sshd reads its config when it starts, and the session's
+# 4. A config reload (hyprctl reload, as a theme change runs) puts every
+# output back to its configured mode, gliff's headless output too, so
+# gliff-server sets it again. A client connects, as in 3, but stays: the probe
+# asks for 800x600 at scale 2 after its third frame (gliff-probe's
+# serve-test), then waits for frames that a still desktop doesn't send.
+# shellcheck disable=SC2016 # the script runs, and expands, in the container
+out=$(timeout 90 "${ssh[@]}" bash -s <<'EOF' 2>&1
+# mode: the mode of this gliff-server's headless output, gliff-PID.
+mode() {
+  hyprctl --instance 0 -j monitors |
+    jq -r --arg name "gliff-$server" '.[] | select(.name == $name) | "\(.width)x\(.height)@\(.scale)"'
+}
+RUST_LOG=info gliff-server --listen 127.0.0.1:7997 --headless >/tmp/gliff-reload.log 2>&1 &
+server=$!
+for ((i = 0; i < 100; i++)); do
+  [[ -n $(ss -Hltn 'sport = :7997') ]] && break
+  kill -0 "$server" 2>/dev/null || {
+    echo "gliff-server exited before it listened:"
+    cat /tmp/gliff-reload.log
+    exit 1
+  }
+  sleep 0.1
+done
+timeout 60 gliff-probe serve-test --connect 127.0.0.1:7997 --frames 1000000 >/tmp/gliff-reload-probe.log 2>&1 &
+probe=$!
+for ((i = 0; i < 150; i++)); do
+  before=$(mode)
+  [[ $before == 800x600@2 ]] && break
+  sleep 0.1
+done
+hyprctl --instance 0 reload >/dev/null
+sleep 3
+after=$(mode)
+kill "$probe" "$server" 2>/dev/null
+wait "$probe" "$server" 2>/dev/null
+echo "before ${before:-none}"
+echo "after ${after:-none}"
+echo "restored $(sed 's/\x1b\[[0-9;]*m//g' /tmp/gliff-reload.log | grep -c 'restoring it')"
+EOF
+) || {
+  indent <<<"$out" >&2
+  fail "the config-reload check could not run"
+}
+before=$(sed -n 's/^before //p' <<<"$out")
+after=$(sed -n 's/^after //p' <<<"$out")
+restored=$(sed -n 's/^restored //p' <<<"$out")
+[[ $before == 800x600@2 ]] ||
+  fail "gliff-server's headless output is $before, not the 800x600 at scale 2 the client asked for"
+[[ $after == "$before" ]] ||
+  fail "3 s after hyprctl reload, gliff-server's headless output is $after, not $before"
+pass "hyprctl reload during a session: gliff-server's headless output came back to the client's $after (restored $restored time(s))"
+
+# 5. Either order. sshd reads its config when it starts, and the session's
 # prepare writes the gliff environment then reloads sshd if it runs.
 want="$video $capture"
 # sshd started after the session wrote it: sshd reads it at start.
