@@ -76,7 +76,7 @@ container, run `down NAME` and then `up NAME --option`.
 | `--gpu auto\|none\|nvidia\|dri\|dri:/dev/dri/cardN\|vkms` | `auto` | The DRM card the desktop runs on (see [CPU and GPU hosts](#cpu-and-gpu-hosts)). |
 | `--key FILE` | your ssh agent's keys | The public keys that may log in. `up` copies them to the config directory. With no key and no `--password`, `up` refuses. |
 | `--github USER` | | Instead of `--key`: the public keys GitHub publishes for USER at `https://github.com/USER.keys`. Whoever holds that account can log in, so `up` shows the keys' fingerprints and asks first. Without a terminal, add `--yes`. |
-| `--listen ADDR` | `127.0.0.1` | The address ssh is published on, such as a tailnet address. |
+| `--listen ADDR` | `127.0.0.1` | The address ssh is published on, such as a tailnet address. Give it once for each address, such as a tailnet's IPv4 and IPv6 addresses: ssh gets the same port on each. `0.0.0.0` or `::` (every address) stands alone. |
 | `--drm-master allow` | off | Lets the desktop take DRM master of a GPU that no display server holds (see [DRM master](#drm-master)). |
 | `--password` | off | Gives the owner a password, so sudo and polkit ask for it, and the idle lock stays on. `up` makes a random one in `~/.config/omanywhere/NAME/password`, or keeps the one already there (write your own first, one non-blank line). Without a password, sudo and polkit ask the owner for none, as in Toolbox, and the idle lock is off. Any program running as the owner, a bad package or a browser exploit say, can then become root in the container. With rootful Docker, root in the container is uid 0 on the host, held back only by the container's limits. With no key either, the desktop is [password-only](#password-only-desktops). |
 | `--no-password` | | Deletes `~/.config/omanywhere/NAME/password`, so the next container has none. |
@@ -103,7 +103,7 @@ On the first `up`, the config directory gets these files:
 - `authorized_keys`, mounted read-only at `/run/secrets/authorized_keys` (empty with no key). Each line is a public
   key, and may start with authorized_keys options such as `from="…"`, which sshd applies. A
   `command="…"` would run instead of gliff-server, so gliff can't use that key.
-- `settings`: the listen address, the port, `--gpu` and `--drm-master`. Docker keeps `--data`'s
+- `settings`: the listen addresses (separated by commas), the port, `--gpu` and `--drm-master`. Docker keeps `--data`'s
   directory with the volumes.
 
 On the first `up`, Docker picks a free port for ssh, and `up` keeps it after that, so the
@@ -198,7 +198,7 @@ Every container gets these flags, from `lib/run-flags.bash`. The tests use the s
 - the two volumes, the keys file and, with a password, the password file (both read-only), and
   the device;
 - `-e OMANYWHERE_DRM_MASTER=allow`, with `--drm-master allow`;
-- `-p ADDR:PORT:22`.
+- `-p ADDR:PORT:22`, once for each `--listen` address.
 
 It never uses `--privileged`, `--cap-add`, a restart policy, or the host's network or cgroups.
 To run the image without `bin/omanywhere`, as from Compose, see
@@ -294,8 +294,8 @@ applies it when the container next starts. The password then only serves sudo, p
 lock screen. Keys stay across `up`s: to go back to password-only,
 delete `~/.config/omanywhere/NAME/authorized_keys`, then `down NAME` and `up NAME`.
 
-With a `--listen` address other than `127.0.0.1`, `up` warns that ssh takes only the password
-there.
+With a `--listen` address other than `127.0.0.1` or `::1`, `up` warns that ssh takes only the
+password there.
 
 The cost: anyone who can reach the ssh port can guess the password, as often as sshd allows.
 The random password is long enough to stand up to that. One you pick must be too, above all
@@ -323,6 +323,10 @@ To connect from another machine, choose one of these:
 - Make the container with `--listen` on an address the other machine can reach, such as
   `up desk --listen 100.64.1.2` for a tailnet address. Prefer a private network to a public
   address: keys are the only lock on the door (the password, on a password-only desktop).
+  For a tailnet's IPv4 and IPv6 addresses both, give `--listen` twice:
+  `up desk --listen 100.64.1.2 --listen fd7a:115c:a1e0::1`. The `ssh-config` block's
+  `HostName` is the first address, so a name that resolves to both, such as a MagicDNS name,
+  reaches ssh whichever address the client tries first.
 
 ## gliff
 
