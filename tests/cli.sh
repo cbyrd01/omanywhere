@@ -88,6 +88,9 @@ fails "--listen" up "$name" --listen 127.0.0.1 --listen 'not an address' --key "
 fails "lists 127.0.0.1 twice" up "$name" --listen 127.0.0.1 --listen 127.0.0.1 --key "$tmp/id_ed25519.pub"
 fails "every address" up "$name" --listen 0.0.0.0 --listen 127.0.0.1 --key "$tmp/id_ed25519.pub"
 fails "once for each" up "$name" --listen 127.0.0.1,::1 --key "$tmp/id_ed25519.pub"
+for bad in root Bob 1bob 'bo b' '' "$(printf 'a%.0s' {1..33})"; do
+  fails "--user" up "$name" --user "$bad" --key "$tmp/id_ed25519.pub"
+done
 fails "usage" frobnicate "$name"
 fails "usage" ssh_config "$name"
 # A settings file is checked as the options are.
@@ -112,6 +115,15 @@ grep -Eq '^ +HostName 100\.64\.1\.2$' <<<"$out" || fail "ssh-config's HostName i
 out=$("$cli" status "$name-x" 2>&1) || true
 grep -Eq '^ssh +100\.64\.1\.2:2222, \[fd7a:115c:a1e0::1\]:2222 ' <<<"$out" || fail "status does not show both ssh endpoints: $out"
 pass "two listen addresses: ssh-config's HostName is the first, and it and status name both"
+# The owner's name: ssh-config's User, omarchy when the settings have none
+# (an older file), and checked as --user is.
+printf 'listen=127.0.0.1\nport=2222\nuser=bob\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
+"$cli" ssh-config "$name-x" | grep -Eq '^ +User bob$' || fail "ssh-config does not print the settings' user"
+printf 'listen=127.0.0.1\nport=2222\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
+"$cli" ssh-config "$name-x" | grep -Eq '^ +User omarchy$' || fail "ssh-config with no user in the settings does not print omarchy"
+printf 'listen=127.0.0.1\nport=2222\nuser=root\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
+fails "user" ssh-config "$name-x"
+pass "user: ssh-config prints the settings' user, omarchy without one, and refuses root"
 printf 'listen=127.0.0.1\nport=2222\ngpu=dri:/tmp/card1\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
 fails "gpu" ssh-config "$name-x"
 # A card that has gone (vkms not loaded after a reboot, say) doesn't stop
