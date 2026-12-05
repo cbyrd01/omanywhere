@@ -4,7 +4,7 @@
 #
 #   omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
 #                      [--key FILE | --github USER [--yes]] [--listen ADDR]...
-#                      [--drm-master allow] [--password | --no-password]
+#                      [--user LOGIN] [--drm-master allow] [--password | --no-password]
 #   omanywhere down NAME [--purge [--yes]]
 #   omanywhere ssh-config NAME
 #   omanywhere status NAME
@@ -19,8 +19,9 @@ set -euo pipefail
 
 image=${OMANYWHERE_IMAGE:-omanywhere:dev}
 config_root=${OMANYWHERE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/omanywhere}
-# The owner account's default name (OMANYWHERE_USER in the container).
-user=omarchy
+# The owner account's default name (OMANYWHERE_USER in the container); up
+# --user picks another, kept in the settings.
+default_user=omarchy
 # The host's DRM nodes and their sysfs (plain variables, so tests/cli.sh can
 # point them at a made-up tree).
 dev_dri=/dev/dri
@@ -36,8 +37,8 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/run-flags.bash"
 usage() {
   cat >&2 <<'EOF'
 usage: omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
-                     [--key FILE | --github USER [--yes]] [--listen ADDR]... [--drm-master allow]
-                     [--password | --no-password] [--data DIR]
+                     [--key FILE | --github USER [--yes]] [--listen ADDR]... [--user LOGIN]
+                     [--drm-master allow] [--password | --no-password] [--data DIR]
        omanywhere down NAME [--purge [--yes]]
        omanywhere ssh-config NAME
        omanywhere status NAME
@@ -71,7 +72,7 @@ set_name() {
 
 # --- Settings kept in $config/settings, one key=value per line: what the
 # first up chose, which later ups reuse.
-listen='' port='' gpu='' drm_master='' old_sudo=''
+listen='' port='' gpu='' drm_master='' user=$default_user old_sudo=''
 
 # check KEY VALUE WHERE: VALUE is valid for the setting KEY, or die saying
 # what WHERE (an option, or the settings file) takes. The options and the
@@ -84,6 +85,10 @@ check() {
       die "$3 '$2': takes auto, none, nvidia, dri, dri:/dev/dri/cardN or vkms" ;;
     listen) check_listen "$2" "$3" ;;
     drm_master) [[ $2 == allow ]] || die "$3 '$2': takes allow" ;;
+    # A login name, as the container's owner unit takes it; root is the
+    # container's own.
+    user) [[ $2 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $2 != root ]] ||
+      die "$3 '$2': takes a login name other than root: a lower-case letter or _, then up to 31 lower-case letters, digits, _ or -" ;;
     # Docker's volume options split on commas. Not /: its home is the host's.
     data) [[ $2 == /?* && $2 != *[,$'\n']* ]] || die "$3 '$2': takes a directory other than /, whose path has no comma" ;;
     port) [[ $2 =~ ^[1-9][0-9]{0,4}$ && $2 -le 65535 ]] || die "$3 '$2': takes a TCP port" ;;
@@ -126,6 +131,11 @@ load_settings() {
         [[ -z $value ]] || check "$key" "$value" "$settings: $key"
         printf -v "$key" '%s' "$value"
         ;;
+      # Empty, or missing in an older file: the default owner.
+      user)
+        [[ -z $value ]] || check user "$value" "$settings: user"
+        user=${value:-$default_user}
+        ;;
       # An older omanywhere's --sudo, gone: a password now decides (up says so).
       sudo) [[ $value != nopasswd ]] || old_sudo=1 ;;
       # Other keys are ignored.
@@ -134,7 +144,7 @@ load_settings() {
 }
 
 save_settings() {
-  printf '%s\n' "listen=$listen" "port=$port" "gpu=$gpu" "drm_master=$drm_master" >"$settings.new"
+  printf '%s\n' "listen=$listen" "port=$port" "gpu=$gpu" "drm_master=$drm_master" "user=$user" >"$settings.new"
   mv "$settings.new" "$settings"
 }
 
@@ -253,7 +263,7 @@ remake_if_card_moved() {
   [[ -z $mounted ]] || has_password ||
     die "$container was made with a password, and $config/password is gone or blank: write it back, or omanywhere down $name, then up"
   say "$container's vkms card is now /dev/dri/$card, not ${devs% }: making it again from the same image, with the same volumes and settings (its root is reset, as with down and up)"
-  image=$made_from state=absent remake=1 opt_gpu='' opt_listen='' opt_master='' opt_password='' opt_data=''
+  image=$made_from state=absent remake=1 opt_gpu='' opt_listen='' opt_user='' opt_master='' opt_password='' opt_data=''
 }
 
 # warn_nvidia CARD...: one warning if any of the cards (cardN) that --gpu dri
@@ -533,7 +543,7 @@ endpoint() {
 # --- Commands.
 
 cmd_up() {
-  local keyfile='' github='' yes='' opt_gpu='' opt_listen='' opt_master='' opt_password='' opt_data='' data='' state keys password='' remake='' missing=()
+  local keyfile='' github='' yes='' opt_gpu='' opt_listen='' opt_user='' opt_master='' opt_password='' opt_data='' data='' state keys password='' remake='' missing=()
   set_name "${1:-}"
   shift
   while (($#)); do
@@ -559,6 +569,10 @@ cmd_up() {
         [[ ${2:-} != *,* ]] || die "--listen '${2:-}': takes one address; give --listen once for each"
         check listen "${2:-}" --listen
         opt_listen+=${opt_listen:+,}$2
+        ;;
+      --user)
+        check user "${2:-}" --user
+        opt_user=$2
         ;;
       --drm-master)
         check drm_master "${2:-}" --drm-master
@@ -589,8 +603,8 @@ cmd_up() {
   docker image inspect "$image" >/dev/null 2>&1 || die "image $image not found: build it with make image"
 
   state=$(container_state)
-  [[ $state == absent || -z $opt_gpu$opt_listen$opt_master$opt_password$opt_data ]] ||
-    say "ignoring --gpu, --listen, --drm-master, --password, --no-password and --data: $container exists, and they apply when it's made (omanywhere down $name, then up)"
+  [[ $state == absent || -z $opt_gpu$opt_listen$opt_user$opt_master$opt_password$opt_data ]] ||
+    say "ignoring --gpu, --listen, --user, --drm-master, --password, --no-password and --data: $container exists, and they apply when it's made (omanywhere down $name, then up)"
   if [[ $state == running ]]; then
     if [[ -n $keyfile$github ]]; then
       keys=$(new_keys "$keyfile" "$github") || exit 1
@@ -607,6 +621,7 @@ cmd_up() {
   if [[ $state == absent ]]; then
     gpu=${opt_gpu:-${gpu:-auto}}
     listen=${opt_listen:-${listen:-127.0.0.1}}
+    user=${opt_user:-$user}
     drm_master=${opt_master:-$drm_master}
     data=$opt_data
     gpu_args "$gpu"
@@ -648,6 +663,7 @@ cmd_up() {
     say "making $container from $image: $gpu_note"
     local env=() binds=() bind publish out
     [[ -z $drm_master ]] || env+=(-e OMANYWHERE_DRM_MASTER=allow)
+    [[ $user == "$default_user" ]] || env+=(-e "OMANYWHERE_USER=$user")
     local secrets=()
     [[ -z $password ]] || secrets=(-v "$config/password:/run/secrets/password:ro")
     while read -r bind; do
