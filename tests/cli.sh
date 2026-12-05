@@ -258,6 +258,15 @@ indent <<<"$out"
 [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]] || fail "the container is not running after up"
 grep -q 'no DRM card' <<<"$out" || fail "up did not say why the desktop was skipped"
 pass "up --key started the stopped container, and said why the desktop was skipped"
+# status names the patches of a patched image (make image PATCHES=1), and a
+# stock image has no such line.
+if cexec "$container" test -d /usr/share/omanywhere/patches; then
+  grep -Eq '^patches +omacom/gliff#110, ' <<<"$out" || fail "status of a patched image has no patches line: $out"
+  pass "status names the patches: $(sed -n 's/^patches *//p' <<<"$out")"
+else
+  ! grep -q '^patches ' <<<"$out" || fail "status of a stock image has a patches line: $out"
+  pass "status of a stock image has no patches line"
+fi
 
 # --- The container: the run flags and nothing more.
 inspect() {

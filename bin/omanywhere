@@ -504,8 +504,9 @@ owner_line() {
 # patches/ (patches/README.md), such as "omacom/gliff#110, omacom/gliff#92";
 # nothing for a stock image.
 patches_line() {
-  cexec sh -c 'cat /usr/share/omanywhere/patches/*/*.patch' 2>/dev/null |
-    sed -n 's|^Upstream: https://github.com/\([^/]*/[^/]*\)/pull/\([0-9]*\).*|\1#\2|p' |
+  local files
+  files=$(cexec sh -c 'cat /usr/share/omanywhere/patches/*/*.patch 2>/dev/null; true') || return 0
+  sed -n 's|^Upstream: https://github.com/\([^/]*/[^/]*\)/pull/\([0-9]*\).*|\1#\2|p' <<<"$files" |
     paste -sd , | sed 's/,/, /g'
 }
 

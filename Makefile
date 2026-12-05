@@ -46,7 +46,7 @@ test: test-session-logic test-boot test-owner test-cli
 # The desktop session's decisions, with no device (the image's Lua runs the
 # monitor rules).
 test-session-logic: image
-	tests/session-logic.sh
+	IMAGE=$(IMAGE) tests/session-logic.sh
 
 test-boot: image
 	IMAGE=$(IMAGE) tests/boot.sh
