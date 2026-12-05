@@ -3,7 +3,7 @@
 # ssh. See docs/usage.md.
 #
 #   omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
-#                      [--key FILE | --github USER [--yes]] [--listen ADDR]
+#                      [--key FILE | --github USER [--yes]] [--listen ADDR]...
 #                      [--drm-master allow] [--password | --no-password]
 #   omanywhere down NAME [--purge [--yes]]
 #   omanywhere ssh-config NAME
@@ -36,7 +36,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/run-flags.bash"
 usage() {
   cat >&2 <<'EOF'
 usage: omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
-                     [--key FILE | --github USER [--yes]] [--listen ADDR] [--drm-master allow]
+                     [--key FILE | --github USER [--yes]] [--listen ADDR]... [--drm-master allow]
                      [--password | --no-password] [--data DIR]
        omanywhere down NAME [--purge [--yes]]
        omanywhere ssh-config NAME
@@ -82,9 +82,7 @@ check() {
     # so status and ssh-config still work once it has gone.
     gpu) [[ $2 =~ ^(auto|none|nvidia|dri|dri:/dev/dri/card[0-9]+|vkms)$ ]] ||
       die "$3 '$2': takes auto, none, nvidia, dri, dri:/dev/dri/cardN or vkms" ;;
-    # An IPv4 or IPv6 address, as docker run -p takes it.
-    listen) [[ $2 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || ($2 =~ ^[0-9A-Fa-f:.]+$ && $2 == *:*) ]] ||
-      die "$3 '$2': takes an IPv4 or IPv6 address, such as 127.0.0.1 or a tailnet address" ;;
+    listen) check_listen "$2" "$3" ;;
     drm_master) [[ $2 == allow ]] || die "$3 '$2': takes allow" ;;
     # Docker's volume options split on commas. Not /: its home is the host's.
     data) [[ $2 == /?* && $2 != *[,$'\n']* ]] || die "$3 '$2': takes a directory other than /, whose path has no comma" ;;
@@ -94,6 +92,29 @@ check() {
     github) [[ $2 =~ ^[A-Za-z0-9]([A-Za-z0-9]|-[A-Za-z0-9]){0,38}$ ]] ||
       die "$3 '$2': takes a GitHub user name, such as octocat" ;;
   esac
+}
+
+# check_listen LIST WHERE: LIST is one or more IPv4 or IPv6 addresses, as
+# docker run -p takes them, separated by commas (up takes one per --listen),
+# none twice. A wildcard (0.0.0.0 or ::, every address) stands alone: Docker
+# would publish the port on it and on the others, and fail on the second.
+check_listen() {
+  local addr addrs seen=,
+  [[ -n $1 && $1 != *, ]] || die "$2 '$1': takes an IPv4 or IPv6 address, such as 127.0.0.1 or a tailnet address"
+  IFS=, read -ra addrs <<<"$1"
+  for addr in "${addrs[@]}"; do
+    [[ $addr =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || ($addr =~ ^[0-9A-Fa-f:.]+$ && $addr == *:*) ]] ||
+      die "$2 '$addr': takes an IPv4 or IPv6 address, such as 127.0.0.1 or a tailnet address"
+    [[ $seen != *",$addr,"* ]] || die "$2 '$1': lists $addr twice"
+    seen+="$addr,"
+  done
+  ((${#addrs[@]} == 1)) || [[ ,$1, != *,0.0.0.0,* && ,$1, != *,::,* ]] ||
+    die "$2 '$1': 0.0.0.0 and :: are every address, so they can't be listed with others"
+}
+
+# listens: the listen addresses, one per line.
+listens() {
+  tr , '\n' <<<"$listen"
 }
 
 load_settings() {
@@ -498,8 +519,15 @@ health_line() {
   echo "$health${said:+: $said}"
 }
 
+# endpoint: where ssh is published, each listen address with the port.
 endpoint() {
-  if [[ $listen == *:* ]]; then echo "[$listen]:$port"; else echo "$listen:$port"; fi
+  local addr out=()
+  while read -r addr; do
+    if [[ $addr == *:* ]]; then out+=("[$addr]:$port"); else out+=("$addr:$port"); fi
+  done < <(listens)
+  local joined
+  printf -v joined '%s, ' "${out[@]}"
+  echo "${joined%, }"
 }
 
 # --- Commands.
@@ -528,8 +556,9 @@ cmd_up() {
         continue
         ;;
       --listen)
+        [[ ${2:-} != *,* ]] || die "--listen '${2:-}': takes one address; give --listen once for each"
         check listen "${2:-}" --listen
-        opt_listen=$2
+        opt_listen+=${opt_listen:+,}$2
         ;;
       --drm-master)
         check drm_master "${2:-}" --drm-master
@@ -554,6 +583,7 @@ cmd_up() {
     esac
     shift 2
   done
+  [[ -z $opt_listen ]] || check listen "$opt_listen" --listen
   [[ -z $keyfile || -z $github ]] || die "--key and --github both give the keys: pass one"
   [[ -z $yes || -n $github ]] || die "--yes confirms --github's keys: pass it with --github"
   docker image inspect "$image" >/dev/null 2>&1 || die "image $image not found: build it with make image"
@@ -604,8 +634,8 @@ cmd_up() {
   (umask 077 && mkdir -p "$config")
   write_keys "$keys"
   [[ -z $opt_password || -z $password ]] || make_password
-  if [[ -n $password && -n $listen && $listen != 127.* && $listen != ::1 ]] && ! has_key "$(<"$config/authorized_keys")"; then
-    say "warning: no ssh key, so ssh on $listen takes only the password; anyone who can reach that address can guess it. Add a key (up $name --key FILE) or listen on 127.0.0.1"
+  if [[ -n $password ]] && listens | grep -qv -e '^127\.' -e '^::1$' && ! has_key "$(<"$config/authorized_keys")"; then
+    say "warning: no ssh key, so ssh on ${listen//,/, } takes only the password; anyone who can reach that address can guess it. Add a key (up $name --key FILE) or listen on 127.0.0.1"
   fi
 
   if [[ $state != absent ]]; then
@@ -616,24 +646,29 @@ cmd_up() {
     [[ -z $remake ]] || docker rm "$container" >/dev/null || die "could not remove $container to make it again"
     make_volumes
     say "making $container from $image: $gpu_note"
-    local env=() bind out
+    local env=() binds=() bind publish out
     [[ -z $drm_master ]] || env+=(-e OMANYWHERE_DRM_MASTER=allow)
     local secrets=()
     [[ -z $password ]] || secrets=(-v "$config/password:/run/secrets/password:ro")
-    bind=$listen
-    [[ $listen != *:* ]] || bind="[$listen]"
+    while read -r bind; do
+      [[ $bind != *:* ]] || bind="[$bind]"
+      binds+=("$bind")
+    done < <(listens)
     # The first up picks the port; later ones keep it, so ssh's address
     # stays the same, and fail rather than move it. A port picked just now
-    # can be taken before the container publishes it: then pick once more.
+    # can be taken before the container publishes it, or be taken on another
+    # listen address (Docker picks it on the first): then pick once more.
     local picked='' try
     for try in 1 2; do
       [[ -n $port ]] || {
-        pick_port "$bind"
+        pick_port "${binds[0]}"
         picked=1
       }
+      publish=()
+      for bind in "${binds[@]}"; do publish+=(-p "$bind:$port:22"); done
       out=$(docker run -d --pull never --name "$container" --hostname "$name" \
         "${run_flags[@]}" "${devices[@]}" "${env[@]}" \
-        -p "$bind:$port:22" \
+        "${publish[@]}" \
         -v "$home_volume:/home" -v "$state_volume:/var/lib/omanywhere" \
         -v "$config/authorized_keys:/run/secrets/authorized_keys:ro" \
         "${secrets[@]}" \
@@ -733,11 +768,15 @@ cmd_ssh_config() {
   set_name "${1:-}"
   (($# == 1)) || usage
   load_settings && [[ -n $port ]] || die "no settings for $name in $config: run omanywhere up $name first"
-  local host=$listen
-  # A wildcard address is reached through any of this host's addresses.
-  [[ $listen != 0.0.0.0 && $listen != :: ]] || host=$(uname -n)
+  # The first listen address; a wildcard is reached through any of this
+  # host's addresses.
+  local host=${listen%%,*}
+  [[ $host != 0.0.0.0 && $host != :: ]] || host=$(uname -n)
   cat <<EOF
 # omanywhere $name: add this to ~/.ssh/config, then: gliff --headless $container
+EOF
+  [[ $listen != *,* ]] || echo "# ssh is published on $(endpoint): HostName is the first"
+  cat <<EOF
 Host $container
   HostName $host
   Port $port

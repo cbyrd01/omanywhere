@@ -83,6 +83,10 @@ done
 fails "--drm-master" up "$name" --drm-master yes --key "$tmp/id_ed25519.pub"
 fails "usage" up "$name" --sudo nopasswd --key "$tmp/id_ed25519.pub"
 fails "--listen" up "$name" --listen 'not an address' --key "$tmp/id_ed25519.pub"
+fails "--listen" up "$name" --listen 127.0.0.1 --listen 'not an address' --key "$tmp/id_ed25519.pub"
+fails "lists 127.0.0.1 twice" up "$name" --listen 127.0.0.1 --listen 127.0.0.1 --key "$tmp/id_ed25519.pub"
+fails "every address" up "$name" --listen 0.0.0.0 --listen 127.0.0.1 --key "$tmp/id_ed25519.pub"
+fails "once for each" up "$name" --listen 127.0.0.1,::1 --key "$tmp/id_ed25519.pub"
 fails "usage" frobnicate "$name"
 fails "usage" ssh_config "$name"
 # A settings file is checked as the options are.
@@ -94,6 +98,19 @@ printf 'listen=127.0.0.1\nport=2222\ngpu=none\ndrm_master=\nsudo=nopasswd\n' >"$
 "$cli" ssh-config "$name-x" >/dev/null || fail "ssh-config refused a settings file with an old sudo=nopasswd line"
 printf 'listen=127.0.0.1\nport=99999\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
 fails "port" ssh-config "$name-x"
+for bad in '127.0.0.1,' '127.0.0.1,,::1' '::,127.0.0.1' '127.0.0.1,127.0.0.1'; do
+  printf 'listen=%s\nport=2222\n' "$bad" >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
+  fails "listen" ssh-config "$name-x"
+done
+# Several listen addresses: ssh-config's HostName is the first, and it and
+# status name each address with the port.
+printf 'listen=100.64.1.2,fd7a:115c:a1e0::1\nport=2222\ngpu=none\ndrm_master=\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
+out=$("$cli" ssh-config "$name-x") || fail "ssh-config refused two listen addresses: $out"
+grep -Eq '^ +HostName 100\.64\.1\.2$' <<<"$out" || fail "ssh-config's HostName is not the first listen address: $out"
+[[ $out == *"100.64.1.2:2222, [fd7a:115c:a1e0::1]:2222"* ]] || fail "ssh-config does not name both addresses: $out"
+out=$("$cli" status "$name-x" 2>&1) || true
+grep -Eq '^ssh +100\.64\.1\.2:2222, \[fd7a:115c:a1e0::1\]:2222 ' <<<"$out" || fail "status does not show both ssh endpoints: $out"
+pass "two listen addresses: ssh-config's HostName is the first, and it and status name both"
 printf 'listen=127.0.0.1\nport=2222\ngpu=dri:/tmp/card1\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
 fails "gpu" ssh-config "$name-x"
 # A card that has gone (vkms not loaded after a reboot, say) doesn't stop
