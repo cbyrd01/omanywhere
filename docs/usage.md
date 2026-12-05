@@ -189,6 +189,7 @@ Every container gets these flags, from `lib/run-flags.bash`. The tests use the s
 | `--tmpfs /run/secrets:mode=0700` | The keys and the password, if any, are bind-mounted inside this root-only directory. The files belong to your host user, whose uid is usually the owner's (1000), so the directory is what keeps the owner's programs from reading the sudo password. |
 | `--security-opt seccomp=lib/seccomp.json` | Docker's default seccomp profile plus one rule: any process may call `clone` and `unshare` with namespace flags, as Podman's default profile allows. Docker's default allows that only with `CAP_SYS_ADMIN`, and Chromium's sandbox needs it: a user namespace, then a new PID namespace per renderer from inside it. Without the rule Chromium crashes at start. The kernel still decides the rest: a process outside a user namespace of its own gets no new mount, network or PID namespace. A rule allowing only calls that make a user namespace would block no more kernel code, since such a call can ask for every other namespace too, and it breaks Chromium's per-renderer PID namespaces. The cost is [below](#seccomp-and-namespaces). `scripts/seccomp-profile` makes the file from Docker's profile (moby, Apache License 2.0) for the tag the script names; rerun it when Docker's default changes. |
 | `--tty` | It gives systemd a console. See [below](#--tty-and-docker-logs). |
+| `--sysctl net.ipv4.tcp_notsent_lowat=131072` | gliff's picture, its port forwards and its file copies share one ssh connection. Linux lets a socket queue unsent data without limit unless this is set, so a large copy or download fills the queue and holds the picture back, by a second or more on a slow link. The limit keeps it well under a second. Each container has its own network namespace, so a value set on the host doesn't reach the container's sshd, and the container can't set it itself: `/proc/sys` is read-only inside. It needs no privilege. |
 
 `up` also passes these for each container:
 
@@ -246,6 +247,7 @@ container much like this:
 docker run -d --tty --cgroupns=private --security-opt writable-cgroups=true \
   --security-opt seccomp=lib/seccomp.json \
   --tmpfs /run --tmpfs /run/lock --tmpfs /tmp --tmpfs /run/secrets:mode=0700 \
+  --sysctl net.ipv4.tcp_notsent_lowat=131072 \
   -v NAME-home:/home -v NAME-state:/var/lib/omanywhere \
   -v ./authorized_keys:/run/secrets/authorized_keys:ro [-v ./password:/run/secrets/password:ro] \
   -p 127.0.0.1:2222:22 [--device nvidia.com/gpu=all | --device /dev/dri] omanywhere:dev

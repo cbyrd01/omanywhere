@@ -12,4 +12,5 @@ run_flags=(
   --tmpfs /run/lock
   --tmpfs /tmp
   --tmpfs /run/secrets:mode=0700
+  --sysctl net.ipv4.tcp_notsent_lowat=131072
 )
