@@ -12,8 +12,9 @@
 #   - up --password with no key makes a password-only desktop, and a key added
 #     later replaces the password for ssh; with neither a key nor a password,
 #     up refuses and names both ways in; --no-password deletes the password;
-#   - up runs the container with the run flags and nothing more, ssh on
-#     127.0.0.1 only, no password (sudo asks for none), and is idempotent;
+#   - up runs the container with the run flags and nothing more (among them
+#     tcp_notsent_lowat 131072 for sshd), ssh on 127.0.0.1 only, no password
+#     (sudo asks for none), and is idempotent;
 #     up --password makes the container with a password as a read-only secret
 #     file it made (never in argv or the environment, and only root can read
 #     it);
@@ -267,7 +268,11 @@ sys.exit(0 if ok else 1)' "$here/../lib/seccomp.json" ||
   fail "security options are not writable-cgroups=true and lib/seccomp.json"
 [[ $(inspect '{{json .HostConfig.Tmpfs}}') == '{"/run":"","/run/lock":"","/run/secrets":"mode=0700","/tmp":""}' ]] ||
   fail "unexpected tmpfs mounts: $(inspect '{{json .HostConfig.Tmpfs}}')"
-pass "run flags: unprivileged, no capabilities added, lib/seccomp.json, private cgroup namespace, a tty, no restart policy, no device, a root-only /run/secrets"
+[[ $(inspect '{{json .HostConfig.Sysctls}}') == '{"net.ipv4.tcp_notsent_lowat":"131072"}' ]] ||
+  fail "unexpected sysctls: $(inspect '{{json .HostConfig.Sysctls}}')"
+[[ $(docker exec "$container" cat /proc/sys/net/ipv4/tcp_notsent_lowat) == 131072 ]] ||
+  fail "sshd's network namespace does not have tcp_notsent_lowat 131072"
+pass "run flags: unprivileged, no capabilities added, lib/seccomp.json, private cgroup namespace, a tty, no restart policy, no device, a root-only /run/secrets, tcp_notsent_lowat 131072"
 
 mounts=$(inspect '{{range .Mounts}}{{.Type}} {{.Name}} {{.Destination}} {{.RW}}{{"\n"}}{{end}}' | sort)
 grep -qx "volume $home_volume /home true" <<<"$mounts" || fail "no $home_volume on /home: $mounts"
