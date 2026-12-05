@@ -19,6 +19,9 @@ on 2026-11-24.
   or first login, as on any Omarchy install.
 - **Units Omarchy enables but a container can't run** are skipped by a drop-in
   (`ConditionVirtualization=!container`), so the same package runs unchanged on a real machine.
+- **The patched image only** (`make image PATCHES=1`): gliff rebuilt with two fixes, and two
+  of Omarchy's shell files changed ([The patched image](#the-patched-image)). `make image`
+  has none of it.
 - **Workarounds** for upstream bugs, each meant to go once upstream fixes the cause (README
   rule 5):
   - pacman: `DisableSandboxFilesystem` ([Packages](#packages))
@@ -134,3 +137,14 @@ Changed or added:
   netfilter netlink sockets and the i386 `socketcall` ([seccomp and namespaces](usage.md#seccomp-and-namespaces)).
 - `up` adds the volumes, the secrets, one GPU, the ssh port and the opt-ins.
 - Never used: `--privileged`, `--cap-add`, host networking or cgroups, or a restart policy.
+
+## The patched image
+
+Only in `make image PATCHES=1`: upstream fixes Omarchy hasn't released yet
+([patches/README.md](../patches/README.md)).
+
+| Change | From | Why |
+|---|---|---|
+| `gliff 0.4.3-1.1` replaces Omarchy's `0.4.3-1`: the same release, built by gliff's own `PKGBUILD` with omacom/gliff#110 and #92 | Omarchy | gliff 0.4.3 can't resize its headless output on Hyprland 0.57, and loses its mode on a config reload. pacman owns the files, and Omarchy's next gliff release replaces it. |
+| `/usr/share/omarchy/shell/Ui/BackgroundMedia.qml` and `shell/plugins/background/Background.qml` edited in place: `retainWhileLoading` on the desktop background (omacom/omarchy#14084, in part) | Omarchy | The wallpaper goes black for about 0.2 s on each change of size or scale. `pacman -Qkk omarchy` lists both files as modified. |
+| `/usr/share/omanywhere/patches`, a copy of `patches/` | Omanywhere | What the image carries, for `bin/omanywhere status` and `tests/boot.sh`. |

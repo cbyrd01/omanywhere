@@ -1,0 +1,9 @@
+# The gliff release these patches apply to: the package Omarchy ships, as
+# `pacman -Q` names it, and that release's source archive with its sum (the
+# tag v0.4.3, commit 9d93732ae3fd4319e071feeecf38ab2cfc19edfc). The build
+# fails when Omarchy ships another gliff (patches/README.md).
+package='gliff 0.4.3-1'
+archive=https://github.com/omacom/gliff/archive/refs/tags/v0.4.3.tar.gz
+sha256=e63bfd8cccf5847e82ea3527d35662328fa336a42b11d2dbe1f98d94af6776c1
+# The crates the patches change: their tests run before gliff is packaged.
+tested='hypr-ipc gliff-server'

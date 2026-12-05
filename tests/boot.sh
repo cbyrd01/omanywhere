@@ -1,7 +1,8 @@
 #!/bin/bash
 # Boot test: the image is sealed, boots systemd with Omarchy installed to
 # `running` with no failed unit, runs each timer's job without a failure,
-# and stops cleanly. Usage: tests/boot.sh
+# and stops cleanly. A patched image has every patch its copy of patches/
+# names, and a stock image none. Usage: tests/boot.sh
 # (IMAGE defaults to omanywhere:dev).
 set -euo pipefail
 
@@ -59,6 +60,35 @@ esac
 [[ $hyprland_version == "$hyprland_series".* ]] ||
   fail "expected Hyprland $hyprland_series.x for omarchy $omarchy_version from Omarchy's mirror, got $hyprland_version"
 pass "omarchy $omarchy_version, hyprland $hyprland_version"
+
+# A patched image (make image PATCHES=1) has what its copy of patches/ says:
+# the gliff built from patches/gliff, pkgrel .1 of the release its target
+# names, with its files as pacman installed them, and every Omarchy patch
+# applied. A stock image has none of it, and Omarchy's own gliff.
+# shellcheck disable=SC2016 # the script runs, and expands, in the container
+patched=$(docker exec -i "$name" bash -s <<'EOF'
+dir=/usr/share/omanywhere/patches
+if [[ ! -d $dir ]]; then
+  packager=$(pacman -Qi gliff | sed -n 's/^Packager *: //p')
+  [[ $packager == *@omarchy.org* ]] || { echo "a stock image whose gliff comes from $packager"; exit 1; }
+  echo stock
+  exit 0
+fi
+. "$dir/gliff/target"
+[[ $(pacman -Q gliff) == "$package.1" ]] || { echo "gliff is $(pacman -Q gliff), not $package.1"; exit 1; }
+pacman -Qkk gliff >/dev/null || { echo "files of gliff differ from its package"; exit 1; }
+for patch in "$dir"/omarchy/*.patch; do
+  patch -d /usr/share/omarchy -p1 -R --dry-run --fuzz=0 -s <"$patch" >/dev/null ||
+    { echo "not applied: ${patch##*/}"; exit 1; }
+done
+grep -h '^Upstream: ' "$dir"/*/*.patch | sed 's/^Upstream: //' | paste -sd ' '
+EOF
+) || fail "patches: $patched"
+if [[ $patched == stock ]]; then
+  pass "stock: Omarchy's gliff, no patches"
+else
+  pass "patched: $(cexec "$name" pacman -Q gliff), every patch in place: $patched"
+fi
 
 # omarchy-provision-hardware retires the build manifest on the first boot,
 # then makes the pacman keyring the image asked for, finds no hardware step

@@ -19,6 +19,9 @@
 #                              (with -e OMANYWHERE_DRM_MASTER=allow to take it)
 # The leg with no device is tests/boot.sh's.
 #
+# On a patched image (make image PATCHES=1), the wallpaper also stays on screen
+# while an output changes size or scale (patches/omarchy).
+#
 # OMANYWHERE_TEST_EXPECT_SKIP, when set, is part of the line the session must
 # skip with: the test checks that it was skipped and said so, and stops.
 set -euo pipefail
@@ -219,6 +222,50 @@ hyprctl output remove gliff-test >/dev/null || fail "hyprctl output remove gliff
 errors=$(hypr_json configerrors '.[]' | sed '/^$/d') || fail "hyprctl -j configerrors failed"
 [[ -z $errors ]] || fail "Hyprland reports config errors: $errors"
 pass "hyprctl reload: $count monitor(s), gliff-test still on, no config errors"
+
+# The wallpaper stays on screen while an output changes size or scale
+# (patches/omarchy, omacom/omarchy#14084): a headless output switches between
+# two modes 8 times, and grim samples it about every 70 ms for 2 s after each
+# switch. No sample may be dark, under a tenth of the output's brightness
+# before the first switch. Only on a patched image: a stock one goes dark for
+# about 0.2 s after every switch in some boots, and after none in others.
+if cexec "$name" test -d /usr/share/omanywhere/patches/omarchy; then
+  # shellcheck disable=SC2016 # the script runs, and expands, in the container
+  out=$(docker exec -i -u "$user" -e XDG_RUNTIME_DIR="/run/user/$uid" -e WAYLAND_DISPLAY="$display" "$name" bash -s <<'EOF'
+hypr() { hyprctl --instance 0 "$@"; }
+mode() {
+  hypr eval "hl.monitor({ output = \"wallpaper-test\", mode = \"$1@60\", position = \"auto\", scale = $2 })" >/dev/null
+}
+brightness() {
+  grim -o wallpaper-test -s 0.03 -t ppm - 2>/dev/null |
+    magick - -colorspace gray -format '%[fx:mean]' info: 2>/dev/null
+}
+hypr output create headless wallpaper-test >/dev/null || exit 1
+mode 1600x1000 2
+sleep 8
+base=$(brightness)
+echo "base ${base:-none}"
+for ((i = 1; i <= 8; i++)); do
+  if ((i % 2)); then mode 1600x972 1.25; else mode 1600x1000 2; fi
+  dark=0
+  for ((s = 0; s < 30; s++)); do
+    awk -v v="$(brightness)" -v b="${base:-0}" 'BEGIN { exit !(v == "" || v < b / 10) }' && ((++dark))
+  done
+  echo "switch $i dark $dark"
+done
+hypr output remove wallpaper-test >/dev/null
+EOF
+  ) || fail "the wallpaper check could not run: $out"
+  base=$(sed -n 's/^base //p' <<<"$out")
+  awk -v b="$base" 'BEGIN { exit !(b + 0 > 0.05) }' ||
+    fail "the new output showed no wallpaper before the switches (brightness ${base:-none})"
+  dark=$(awk '/^switch/ { n += $4 } END { print n + 0 }' <<<"$out")
+  ((dark == 0)) ||
+    fail "the output went dark in $dark of 240 samples after switches of size or scale: $(grep '^switch' <<<"$out" | paste -sd ' ')"
+  pass "the wallpaper stayed on screen through 8 switches of size and scale (240 samples, brightness $base)"
+else
+  echo "skipped: the wallpaper check, which needs a patched image (patches/omarchy)"
+fi
 
 # The owner's user manager has no failed unit (package/omanywhere/
 # container-units skips the user units that can't work here), and the system
