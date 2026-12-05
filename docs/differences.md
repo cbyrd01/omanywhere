@@ -79,6 +79,7 @@ Changed or added:
 | Change | From | Why |
 |---|---|---|
 | polkit gets `SystemCallFilter=~capset` | Arch | **Workaround** for systemd#34565: a unit with `User=` and a syscall filter fails without `CAP_SYS_ADMIN`, so polkit wouldn't start. The line only tightens polkit's filter. |
+| man-db gets `SystemCallFilter=~capset` | Arch | **Workaround** for systemd#34565, as for polkit: the daily man page index rebuild would fail, leaving systemd degraded and the container unhealthy a day after it starts. The line only tightens man-db's filter. |
 | journald forwards warnings and errors to the console (`ForwardToConsole=yes`, `MaxLevelConsole=warning`) | Arch | The console is `docker logs`, so failures show there without the desktop's info noise. The session unit logs at warning, and the owner script marks its warnings and failures, so theirs show too. |
 | sshd requires and starts after `omanywhere-owner` | Arch | ssh starts once the owner exists. |
 | `sshdgenkeys` makes one ed25519 key in `/var/lib/omanywhere/ssh` | Arch | The host key lives in the state volume. |

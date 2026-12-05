@@ -1,6 +1,7 @@
 #!/bin/bash
 # Boot test: the image is sealed, boots systemd with Omarchy installed to
-# `running` with no failed unit, and stops cleanly. Usage: tests/boot.sh
+# `running` with no failed unit, runs each timer's job without a failure,
+# and stops cleanly. Usage: tests/boot.sh
 # (IMAGE defaults to omanywhere:dev).
 set -euo pipefail
 
@@ -143,6 +144,19 @@ pass "docker logs carries the owner's failures"
 check_failed "$name" "$here/allowed-failed.txt"
 # A clean boot is `running`; only a failed unit may leave it degraded.
 [[ $state == running || -n $(failed_units "$name") ]] || fail "no unit failed, yet systemd is $state, not running"
+
+# A timer's job first runs hours or a day after boot, later than any test
+# waits: start each one now, as its timer would, and check again. man-db's
+# failed this way (systemd#34565) until package/omanywhere/man-db.conf.
+# shellcheck disable=SC2016 # the container's shell expands $t
+mapfile -t timer_jobs < <(cexec "$name" sh -c 'for t in $(systemctl list-units --type=timer --all --no-legend --plain | cut -d" " -f1); do systemctl show -P Triggers "$t"; done' |
+  tr ' ' '\n' | sed '/^$/d' | sort -u)
+((${#timer_jobs[@]})) || fail "no timer triggers a unit"
+for unit in "${timer_jobs[@]}"; do
+  cexec "$name" timeout 300 systemctl start "$unit" >/dev/null 2>&1 || true
+done
+check_failed "$name" "$here/allowed-failed.txt"
+pass "each timer's job ran once with no failure: ${timer_jobs[*]}"
 
 # A clean systemd shutdown, not the SIGKILL docker sends after the timeout.
 start=$(date +%s%N)
