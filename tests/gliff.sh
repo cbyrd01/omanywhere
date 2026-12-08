@@ -160,7 +160,10 @@ pass "ssh $container gliff-server --stdio --headless: the first protocol message
 
 # 3. Frames decode: gliff-server listening on the container's loopback, and
 # gliff-probe serve-test against it, both started by the owner over ssh with
-# no gliff flags. The listener serves one client, then exits.
+# no gliff flags. The listener serves one client, then exits. The server
+# sends a frame only when the desktop changes, and on vkms Omarchy 4.6's
+# desktop goes still soon after the probe's resize, so the pointer moves a
+# pixel back and forth while the probe runs.
 # shellcheck disable=SC2016 # the script runs, and expands, in the container
 out=$(timeout 120 "${ssh[@]}" bash -s <<'EOF' 2>&1
 RUST_LOG=info gliff-server --listen 127.0.0.1:7999 --headless >/tmp/gliff-server.log 2>&1 &
@@ -174,8 +177,14 @@ for ((i = 0; i < 100; i++)); do
   }
   sleep 0.1
 done
+while sleep 0.05; do
+  read -r x y < <(hyprctl --instance 0 cursorpos | tr -d ,)
+  hyprctl --instance 0 dispatch "hl.dsp.cursor.move({ x = $((x ^ 1)), y = $y })" >/dev/null
+done &
+jiggle=$!
 timeout 60 gliff-probe serve-test --connect 127.0.0.1:7999 --frames 30
 status=$?
+kill "$jiggle" 2>/dev/null
 echo "--- gliff-probe serve-test exit status: $status (124: timed out after 60 s)"
 kill "$server" 2>/dev/null
 wait "$server"
