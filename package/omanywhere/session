@@ -218,7 +218,7 @@ render_node() {
 # a card of KIND whose own render node is RENDER (empty: none). gliff-server
 # reads GLIFF_VIDEO and GLIFF_CAPTURE, and its default, gpu, needs a render
 # node it can run Vulkan and VA-API on: without one it errors rather than
-# falling back to the CPU as its --help says (gliff 0.4.3). Upstream: gliff,
+# falling back to the CPU as its --help says (gliff 0.4.3, 0.5.0). Upstream: gliff,
 # --video gpu errors instead of falling back to the CPU and shm capture
 # (not yet filed). With no render node there is no GPU to
 # capture dmabufs with either, so Hyprland copies each frame into shared

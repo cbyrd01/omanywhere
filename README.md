@@ -50,12 +50,10 @@ troubleshooting.
 `make image` builds stock Omarchy. `make image PATCHES=1` builds `omanywhere:dev-patched`
 instead: the same image plus fixes that Omarchy's projects have under review but haven't
 released, each an open upstream pull request ([patches/README.md](patches/README.md)). With
-Omarchy 4.6.0 they are:
+Omarchy 4.6.0 and gliff 0.5.0 they are:
 
-- gliff resizes the desktop to the client's window on Hyprland 0.57
-  ([omacom/gliff#110](https://github.com/omacom/gliff/pull/110)). The stock image keeps the
-  size the desktop started at.
-- gliff keeps that size across a config reload, such as a theme change
+- gliff keeps the desktop at the client's window size across a config reload, such as a theme
+  change
   ([omacom/gliff#92](https://github.com/omacom/gliff/pull/92)).
 - The wallpaper stays on screen while the desktop changes size, instead of going black for
   about 0.2 s ([omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part).

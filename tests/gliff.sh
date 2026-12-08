@@ -17,10 +17,9 @@
 # Every wait is bounded: by a count, by timeout, or by the process it waits
 # on still running.
 #
-# Omarchy 4.6.0's gliff 0.4.3 fails 3 and 4 on Hyprland 0.57: it can't resize
-# a headless output there (omacom/gliff#110), nor give back the output's mode
-# after a config reload (omacom/gliff#92). The patched image carries both
-# fixes (make image PATCHES=1, patches/README.md).
+# gliff 0.5.0 fails 4: it doesn't give back its headless output's mode after a
+# config reload (omacom/gliff#92). The patched image carries the fix (make
+# image PATCHES=1, patches/README.md).
 #
 # Usage: tests/gliff.sh (IMAGE defaults to omanywhere:dev).
 # OMANYWHERE_TEST_GPU (required) is bin/omanywhere up's --gpu: auto, nvidia
@@ -210,10 +209,19 @@ pass "gliff-probe serve-test decoded $frames frames from gliff-server --listen -
 # serve-test), then waits for frames that a still desktop doesn't send.
 # shellcheck disable=SC2016 # the script runs, and expands, in the container
 out=$(timeout 90 "${ssh[@]}" bash -s <<'EOF' 2>&1
-# mode: the mode of this gliff-server's headless output, gliff-PID.
+# output: the name of this gliff-server's headless output, gliff-N (the lowest
+# free N, since gliff 0.5.0), as its log gives it once a client is connected.
+output() {
+  sed 's/\x1b\[[0-9;]*m//g' /tmp/gliff-reload.log |
+    sed -n 's/.*session output ready output=\(gliff-[0-9]*\).*/\1/p' | head -1
+}
+# mode: the mode of that output; nothing until the log names it.
 mode() {
+  local name
+  name=$(output)
+  [[ -n $name ]] || return 0
   hyprctl --instance 0 -j monitors |
-    jq -r --arg name "gliff-$server" '.[] | select(.name == $name) | "\(.width)x\(.height)@\(.scale)"'
+    jq -r --arg name "$name" '.[] | select(.name == $name) | "\(.width)x\(.height)@\(.scale)"'
 }
 RUST_LOG=info gliff-server --listen 127.0.0.1:7997 --headless >/tmp/gliff-reload.log 2>&1 &
 server=$!

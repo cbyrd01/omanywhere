@@ -8,8 +8,7 @@ first, and only a fix that is already there is carried here.
 
 | Patch | Upstream | Fixes | Drop when |
 |---|---|---|---|
-| [`gliff/0001`](gliff/0001-resize-a-headless-output-on-hyprland-0.57.patch) | [omacom/gliff#110](https://github.com/omacom/gliff/pull/110) | gliff 0.4.3 can't resize its headless output on Hyprland 0.57 (`keyword monitor` is an "unknown request" there): the desktop keeps the size it started at, whatever the client's window. | Omarchy ships a gliff with #110 or [#165](https://github.com/omacom/gliff/pull/165) |
-| [`gliff/0002`](gliff/0002-restore-a-headless-outputs-mode-after-a-reload.patch) | [omacom/gliff#92](https://github.com/omacom/gliff/pull/92) | A config reload (`hyprctl reload`, which a theme change runs) puts the headless output back to its default mode, and the picture stays that size. | Omarchy ships a gliff with #92 |
+| [`gliff/0001`](gliff/0001-restore-a-headless-outputs-mode-after-a-reload.patch) | [omacom/gliff#92](https://github.com/omacom/gliff/pull/92) | A config reload (`hyprctl reload`, which a theme change runs) puts the headless output back to its default mode, and the picture stays that size. | Omarchy ships a gliff with #92 |
 | [`omarchy/0001`](omarchy/0001-keep-the-wallpaper-while-it-is-decoded-again.patch) | [omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part | The desktop goes black for about 0.2 s on each change of size or scale, as when a gliff window is resized, while the wallpaper is decoded again. | Omarchy ships `retainWhileLoading` on the desktop background |
 
 Each patch file starts with where it came from: the pull request, its author, the commit it
@@ -20,8 +19,8 @@ was taken from, and why.
 - **gliff** (`gliff/`): the build downloads the release archive of the gliff Omarchy ships,
   checks it against the sum in `gliff/target`, applies the patches with no fuzz, and builds it
   with gliff's own `pkgbuild/PKGBUILD`, as Omarchy's package is built, with `pkgrel` 1.1.
-  pacman installs it over Omarchy's `gliff 0.4.3-1` and owns its files; `pacman -Q gliff`
-  shows `0.4.3-1.1`, and Omarchy's next gliff release replaces it. Rust and the libraries
+  pacman installs it over Omarchy's `gliff 0.5.0-1` and owns its files; `pacman -Q gliff`
+  shows `0.5.0-1.1`, and Omarchy's next gliff release replaces it. Rust and the libraries
   come from Omarchy's stable mirror of Arch. The crates come from crates.io, checked against
   gliff's `Cargo.lock`, in a step of their own: the compile has no network. The tests of the
   crates the patches change run before gliff is packaged.

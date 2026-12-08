@@ -55,7 +55,7 @@ RUN --mount=type=bind,source=package/omanywhere,target=/run/omanywhere-src \
 # release archive of the version Omarchy ships, checked against the sum in
 # patches/gliff/target, patched with no fuzz, and built by gliff's own
 # pkgbuild/PKGBUILD, as Omarchy's package is, with pkgrel 1.1 so that pacman
-# tells it from Omarchy's 0.4.3-1. Rust and the libraries come from Omarchy's
+# tells it from Omarchy's own (pkgrel 1). Rust and the libraries come from Omarchy's
 # stable mirror of Arch. The crates come from crates.io, checked against
 # gliff's Cargo.lock, in a step of their own: the next step, which compiles,
 # runs the patched crates' tests and packages gliff, has no network. makepkg
