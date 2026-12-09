@@ -133,7 +133,7 @@ modules_present() {
 
 # cdi_ready: NVIDIA's CDI spec has the device bin/omanywhere uses.
 cdi_ready() {
-  nvidia-ctk cdi list 2>/dev/null | grep -qx 'nvidia.com/gpu=all'
+  grep -qx 'nvidia.com/gpu=all' < <(nvidia-ctk cdi list 2>/dev/null)
 }
 
 # install_text FILE TEXT: write TEXT and a newline to FILE, mode 0644.
