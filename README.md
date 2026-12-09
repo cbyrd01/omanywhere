@@ -50,7 +50,7 @@ troubleshooting.
 `make image` builds stock Omarchy. `make image PATCHES=1` builds `omanywhere:dev-patched`
 instead: the same image plus fixes that Omarchy's projects have under review but haven't
 released, each an open upstream pull request ([patches/README.md](patches/README.md)). With
-Omarchy 4.6.0 and gliff 0.5.0 they are:
+Omarchy 4.6.1 and gliff 0.5.0 they are:
 
 - gliff keeps the desktop at the client's window size across a config reload, such as a theme
   change
