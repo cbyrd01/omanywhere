@@ -118,9 +118,9 @@ pass "two listen addresses: ssh-config's HostName is the first, and it and statu
 # The owner's name: ssh-config's User, omarchy when the settings have none
 # (an older file), and checked as --user is.
 printf 'listen=127.0.0.1\nport=2222\nuser=bob\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
-"$cli" ssh-config "$name-x" | grep -Eq '^ +User bob$' || fail "ssh-config does not print the settings' user"
+grep -Eq '^ +User bob$' < <("$cli" ssh-config "$name-x") || fail "ssh-config does not print the settings' user"
 printf 'listen=127.0.0.1\nport=2222\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
-"$cli" ssh-config "$name-x" | grep -Eq '^ +User omarchy$' || fail "ssh-config with no user in the settings does not print omarchy"
+grep -Eq '^ +User omarchy$' < <("$cli" ssh-config "$name-x") || fail "ssh-config with no user in the settings does not print omarchy"
 printf 'listen=127.0.0.1\nport=2222\nuser=root\n' >"$OMANYWHERE_CONFIG_DIR/$name-x/settings"
 fails "user" ssh-config "$name-x"
 pass "user: ssh-config prints the settings' user, omarchy without one, and refuses root"
