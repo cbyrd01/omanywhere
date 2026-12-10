@@ -501,7 +501,7 @@ owner_line() {
 }
 
 # patches_line: the upstream fixes a patched image carries, from its copy of
-# patches/ (patches/README.md), such as "omacom/gliff#110, omacom/gliff#92";
+# patches/ (patches/README.md), such as "omacom/gliff#92, omacom/omarchy#14084";
 # nothing for a stock image.
 patches_line() {
   local files

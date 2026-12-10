@@ -1,0 +1,94 @@
+Fix: Restore a headless output's mode after a config reload
+Upstream: https://github.com/omacom/gliff/pull/92
+Author: wynandt, in omacom/gliff#92, and Omabot, who reduced it to this in
+the same pull request
+Taken from: the pull request's head, b23fd0ef0bea80d0f4ac8b553ccf6858609e04f5
+(2026-12-06), rebased onto v0.5.0 with no change to its code
+License: MIT, as gliff
+Drop when: Omarchy ships a gliff with this fix
+
+A Hyprland config reload (`hyprctl reload`, which a theme change runs) puts
+every output back to its configured mode, gliff's headless output too, and
+the picture stays at that size until the client reconnects. gliff-server now
+notices a captured frame that doesn't match the session's size and sets the
+mode the client asked for again. A reload that changes only the scale isn't
+noticed.
+
+diff --git c/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
+index 290331f..7c6eeb0 100644
+--- c/crates/gliff-server/src/session.rs
++++ w/crates/gliff-server/src/session.rs
+@@ -330,7 +330,7 @@ where
+                 }
+                 ControlFlow::Continue(())
+             }
+-            ev = cap_rx.recv() => session.on_capture(ev)?,
++            ev = cap_rx.recv() => session.on_capture(ev).await?,
+             report = write_reports.recv() => {
+                 let elapsed = report.context("writer task ended")??;
+                 // A write that took longer than a frame interval means the
+@@ -828,7 +828,36 @@ impl Session {
+         seen.unwrap_or(scale)
+     }
+ 
+-    fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
++    /// A config reload drops the monitor rule that set a headless output's
++    /// mode and every frame then mismatches; set the mode again if so.
++    async fn restore_headless_mode(&self) {
++        let (width, height, scale) = (self.output.width, self.output.height, self.output.scale);
++        let Ok(mons) = self.instance.monitors() else {
++            return;
++        };
++        let Some(m) = mons.iter().find(|m| m.name == self.output.name) else {
++            return;
++        };
++        if (m.width & !1, m.height & !1) == (width, height) {
++            return;
++        }
++        tracing::warn!(
++            width = m.width,
++            height = m.height,
++            "headless output lost its mode; restoring it"
++        );
++        match self
++            .instance
++            .set_monitor_mode(&self.output.name, width, height, 60, scale)
++        {
++            Ok(()) => {
++                self.wait_for_mode(width, height, scale).await;
++            }
++            Err(e) => tracing::warn!(error = %e, "could not restore the headless output mode"),
++        }
++    }
++
++    async fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
+         match ev {
+             Some(Incoming::Frame(image)) => {
+                 if self.require_shm && !image.buffer.is_shm() {
+@@ -858,6 +887,9 @@ impl Session {
+                     }
+                     tracing::info!(width = size.0, height = size.1, "mirrored output resized");
+                 }
++                if self.output.is_headless() && !self.matches_output(&image) {
++                    self.restore_headless_mode().await;
++                }
+                 self.pending = Some(image);
+                 self.capture_asked = false;
+                 self.blocked_noted = false;
+diff --git c/docs/hardware-quirks.md w/docs/hardware-quirks.md
+index 35fd524..f35f878 100644
+--- c/docs/hardware-quirks.md
++++ w/docs/hardware-quirks.md
+@@ -266,6 +266,12 @@ headless` and `output remove` are hyprctl commands and work with both config
+ types. The server reads back the mode Hyprland applied instead of assuming
+ the request took effect.
+ 
++A config reload (`hyprctl reload`) discards the runtime monitor rule, from
++`keyword monitor` and `eval hl.monitor` alike, and the headless output falls
++back to its default mode, so every captured frame stops matching the
++session's size. The server then sets the mode again. A reload that changes
++only the scale is not noticed.
++
+ ## Hyper-V guests (no render node)
+ 
+ A Hyper-V guest has only the `hyperv_drm` display node (`/dev/dri/card1`)

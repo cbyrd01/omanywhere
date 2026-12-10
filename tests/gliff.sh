@@ -17,10 +17,9 @@
 # Every wait is bounded: by a count, by timeout, or by the process it waits
 # on still running.
 #
-# Omarchy 4.6.0's gliff 0.4.3 fails 3 and 4 on Hyprland 0.57: it can't resize
-# a headless output there (omacom/gliff#110), nor give back the output's mode
-# after a config reload (omacom/gliff#92). The patched image carries both
-# fixes (make image PATCHES=1, patches/README.md).
+# gliff 0.5.0 fails 4: it doesn't give back its headless output's mode after a
+# config reload (omacom/gliff#92). The patched image carries the fix (make
+# image PATCHES=1, patches/README.md).
 #
 # Usage: tests/gliff.sh (IMAGE defaults to omanywhere:dev).
 # OMANYWHERE_TEST_GPU (required) is bin/omanywhere up's --gpu: auto, nvidia
@@ -161,7 +160,10 @@ pass "ssh $container gliff-server --stdio --headless: the first protocol message
 
 # 3. Frames decode: gliff-server listening on the container's loopback, and
 # gliff-probe serve-test against it, both started by the owner over ssh with
-# no gliff flags. The listener serves one client, then exits.
+# no gliff flags. The listener serves one client, then exits. The server
+# sends a frame only when the desktop changes, and on vkms Omarchy 4.6's
+# desktop goes still soon after the probe's resize, so the pointer moves a
+# pixel back and forth while the probe runs.
 # shellcheck disable=SC2016 # the script runs, and expands, in the container
 out=$(timeout 120 "${ssh[@]}" bash -s <<'EOF' 2>&1
 RUST_LOG=info gliff-server --listen 127.0.0.1:7999 --headless >/tmp/gliff-server.log 2>&1 &
@@ -175,8 +177,14 @@ for ((i = 0; i < 100; i++)); do
   }
   sleep 0.1
 done
+while sleep 0.05; do
+  read -r x y < <(hyprctl --instance 0 cursorpos | tr -d ,)
+  hyprctl --instance 0 dispatch "hl.dsp.cursor.move({ x = $((x ^ 1)), y = $y })" >/dev/null
+done &
+jiggle=$!
 timeout 60 gliff-probe serve-test --connect 127.0.0.1:7999 --frames 30
 status=$?
+kill "$jiggle" 2>/dev/null
 echo "--- gliff-probe serve-test exit status: $status (124: timed out after 60 s)"
 kill "$server" 2>/dev/null
 wait "$server"
@@ -210,10 +218,19 @@ pass "gliff-probe serve-test decoded $frames frames from gliff-server --listen -
 # serve-test), then waits for frames that a still desktop doesn't send.
 # shellcheck disable=SC2016 # the script runs, and expands, in the container
 out=$(timeout 90 "${ssh[@]}" bash -s <<'EOF' 2>&1
-# mode: the mode of this gliff-server's headless output, gliff-PID.
+# output: the name of this gliff-server's headless output, gliff-N (the lowest
+# free N, since gliff 0.5.0), as its log gives it once a client is connected.
+output() {
+  sed 's/\x1b\[[0-9;]*m//g' /tmp/gliff-reload.log |
+    sed -n 's/.*session output ready output=\(gliff-[0-9]*\).*/\1/p' | head -1
+}
+# mode: the mode of that output; nothing until the log names it.
 mode() {
+  local name
+  name=$(output)
+  [[ -n $name ]] || return 0
   hyprctl --instance 0 -j monitors |
-    jq -r --arg name "gliff-$server" '.[] | select(.name == $name) | "\(.width)x\(.height)@\(.scale)"'
+    jq -r --arg name "$name" '.[] | select(.name == $name) | "\(.width)x\(.height)@\(.scale)"'
 }
 RUST_LOG=info gliff-server --listen 127.0.0.1:7997 --headless >/tmp/gliff-reload.log 2>&1 &
 server=$!

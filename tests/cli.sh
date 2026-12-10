@@ -261,7 +261,7 @@ pass "up --key started the stopped container, and said why the desktop was skipp
 # status names the patches of a patched image (make image PATCHES=1), and a
 # stock image has no such line.
 if cexec "$container" test -d /usr/share/omanywhere/patches; then
-  grep -Eq '^patches +omacom/gliff#110, ' <<<"$out" || fail "status of a patched image has no patches line: $out"
+  grep -Eq '^patches +omacom/gliff#92, ' <<<"$out" || fail "status of a patched image has no patches line: $out"
   pass "status names the patches: $(sed -n 's/^patches *//p' <<<"$out")"
 else
   ! grep -q '^patches ' <<<"$out" || fail "status of a stock image has a patches line: $out"

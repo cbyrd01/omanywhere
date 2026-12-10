@@ -39,10 +39,9 @@ are checked.
 
 ## `patches/gliff/*.patch`
 
-Changes to [gliff](https://github.com/omacom/gliff) from its open pull requests,
-[omacom/gliff#110](https://github.com/omacom/gliff/pull/110) by Unayung and
-[omacom/gliff#92](https://github.com/omacom/gliff/pull/92) by wynandt, rebased onto gliff
-0.4.3. Each file's header names its pull request and the commit it was taken from.
+Changes to [gliff](https://github.com/omacom/gliff) from its open pull request
+[omacom/gliff#92](https://github.com/omacom/gliff/pull/92) by wynandt and Omabot, rebased onto
+gliff 0.5.0. Each file's header names its pull request and the commit it was taken from.
 
 - Copyright (c) 2026 Kevin McConnell, as gliff's `LICENSE`, and the pull requests' authors.
 - License: MIT, as gliff's.
