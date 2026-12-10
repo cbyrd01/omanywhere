@@ -3,7 +3,7 @@
 # Built from Docker's official-library Arch image, not from Arch's own signed
 # ghcr.io image: cosign here verifies that ghcr.io image, so it must not run
 # from it. The two come from separate build pipelines.
-FROM docker.io/library/archlinux:base-20261122.0.629543@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d
+FROM docker.io/library/archlinux:base-20261129.0.632636@sha256:2c5ac1ad1892a11f26b77c0de62d15556ab4b11e97c166db9706f13e35ab77a7
 
 RUN pacman-key --init && pacman-key --populate archlinux && \
     pacman -Syu --noconfirm --needed cosign gitleaks git shellcheck && \
