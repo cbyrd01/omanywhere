@@ -351,7 +351,7 @@ session to suit the desktop's card, so a plain client needs no flags:
 | vkms, or a GPU without a render node | `cpu` | `shm` | On the CPU (OpenH264). Hyprland copies each frame into shared memory. |
 
 gliff's default, `gpu`, fails without a usable GPU instead of falling back to the CPU (0.4.3
-and 0.5.0 alike), which is why the container sets these. The desktop session writes them each
+to 0.5.1 alike), which is why the container sets these. The desktop session writes them each
 boot to `/run/omanywhere/sshd/gliff.conf`, which sshd includes (`SetEnv`). Flags you pass to
 the server still win, such as `gliff --server-bin 'gliff-server --low-bandwidth' omanywhere-NAME`.
 

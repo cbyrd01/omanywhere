@@ -1,9 +1,9 @@
 Fix: Restore a headless output's mode after a config reload
 Upstream: https://github.com/omacom/gliff/pull/92
-Author: wynandt, in omacom/gliff#92, and Omabot, who reduced it to this in
-the same pull request
-Taken from: the pull request's head, b23fd0ef0bea80d0f4ac8b553ccf6858609e04f5
-(2026-12-06), rebased onto v0.5.0 with no change to its code
+Author: wynandt, in omacom/gliff#92, and Omabot and Omarchybot, who reduced
+it to this and bounded its retries in the same pull request
+Taken from: the pull request's head, 14577aed3892f3a531db08478d166cde792a2030
+(2026-12-17), rebased onto v0.5.1 with no change to its code
 License: MIT, as gliff
 Drop when: Omarchy ships a gliff with this fix
 
@@ -11,30 +11,42 @@ A Hyprland config reload (`hyprctl reload`, which a theme change runs) puts
 every output back to its configured mode, gliff's headless output too, and
 the picture stays at that size until the client reconnects. gliff-server now
 notices a captured frame that doesn't match the session's size and sets the
-mode the client asked for again. A reload that changes only the scale isn't
-noticed.
+mode the client asked for again, at most once a second while frames still
+mismatch. A reload that changes only the scale isn't noticed.
 
 diff --git c/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
-index 290331f..7c6eeb0 100644
+index 28350ff..ee8f73e 100644
 --- c/crates/gliff-server/src/session.rs
 +++ w/crates/gliff-server/src/session.rs
-@@ -330,7 +330,7 @@ where
-                 }
-                 ControlFlow::Continue(())
-             }
--            ev = cap_rx.recv() => session.on_capture(ev)?,
-+            ev = cap_rx.recv() => session.on_capture(ev).await?,
-             report = write_reports.recv() => {
-                 let elapsed = report.context("writer task ended")??;
-                 // A write that took longer than a frame interval means the
-@@ -828,7 +828,36 @@ impl Session {
+@@ -278,6 +278,7 @@ where
+         fps_cmd,
+         encode_us: 0.0,
+         next_send_at: Instant::now(),
++        next_mode_check_at: Instant::now(),
+         last_frame: None,
+         refines: MAX_REFINES,
+         next_refine_at: Instant::now(),
+@@ -527,6 +528,7 @@ struct Session {
+     encode_us: f64,
+     /// The pace slot for the next frame.
+     next_send_at: Instant,
++    next_mode_check_at: Instant,
+     /// The last frame that went out, kept for still-picture refinement and
+     /// for the keyframe after a ladder step on a static screen. It pins one
+     /// capture ring slot, which the ring's extra buffer pays for.
+@@ -828,6 +830,38 @@ impl Session {
          seen.unwrap_or(scale)
      }
  
--    fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
 +    /// A config reload drops the monitor rule that set a headless output's
 +    /// mode and every frame then mismatches; set the mode again if so.
-+    async fn restore_headless_mode(&self) {
++    fn restore_headless_mode(&mut self) {
++        let now = Instant::now();
++        if now < self.next_mode_check_at {
++            return;
++        }
++        // Let Hyprland apply the rule before another mismatched frame retries.
++        self.next_mode_check_at = now + Duration::from_secs(1);
 +        let (width, height, scale) = (self.output.width, self.output.height, self.output.scale);
 +        let Ok(mons) = self.instance.monitors() else {
 +            return;
@@ -50,27 +62,23 @@ index 290331f..7c6eeb0 100644
 +            height = m.height,
 +            "headless output lost its mode; restoring it"
 +        );
-+        match self
++        if let Err(e) = self
 +            .instance
 +            .set_monitor_mode(&self.output.name, width, height, 60, scale)
 +        {
-+            Ok(()) => {
-+                self.wait_for_mode(width, height, scale).await;
-+            }
-+            Err(e) => tracing::warn!(error = %e, "could not restore the headless output mode"),
++            tracing::warn!(error = %e, "could not restore the headless output mode");
 +        }
 +    }
 +
-+    async fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
+     fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
          match ev {
              Some(Incoming::Frame(image)) => {
-                 if self.require_shm && !image.buffer.is_shm() {
-@@ -858,6 +887,9 @@ impl Session {
+@@ -858,6 +892,9 @@ impl Session {
                      }
                      tracing::info!(width = size.0, height = size.1, "mirrored output resized");
                  }
 +                if self.output.is_headless() && !self.matches_output(&image) {
-+                    self.restore_headless_mode().await;
++                    self.restore_headless_mode();
 +                }
                  self.pending = Some(image);
                  self.capture_asked = false;

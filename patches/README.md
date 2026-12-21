@@ -19,8 +19,8 @@ was taken from, and why.
 - **gliff** (`gliff/`): the build downloads the release archive of the gliff Omarchy ships,
   checks it against the sum in `gliff/target`, applies the patches with no fuzz, and builds it
   with gliff's own `pkgbuild/PKGBUILD`, as Omarchy's package is built, with `pkgrel` 1.1.
-  pacman installs it over Omarchy's `gliff 0.5.0-1` and owns its files; `pacman -Q gliff`
-  shows `0.5.0-1.1`, and Omarchy's next gliff release replaces it. Rust and the libraries
+  pacman installs it over Omarchy's `gliff 0.5.1-1` and owns its files; `pacman -Q gliff`
+  shows `0.5.1-1.1`, and Omarchy's next gliff release replaces it. Rust and the libraries
   come from Omarchy's stable mirror of Arch. The crates come from crates.io, checked against
   gliff's `Cargo.lock`, in a step of their own: the compile has no network. The tests of the
   crates the patches change run before gliff is packaged.
