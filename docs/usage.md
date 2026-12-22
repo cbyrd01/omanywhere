@@ -350,8 +350,9 @@ session to suit the desktop's card, so a plain client needs no flags:
 | A GPU with its render node (NVIDIA through CDI, AMD, Intel) | `gpu` | `auto` | On the GPU: Vulkan Video on NVIDIA, VA-API on AMD and Intel. Frames are captured as dmabufs. |
 | vkms, or a GPU without a render node | `cpu` | `shm` | On the CPU (OpenH264). Hyprland copies each frame into shared memory. |
 
-gliff's default, `gpu`, fails without a usable GPU instead of falling back to the CPU (0.4.3
-to 0.5.1 alike), which is why the container sets these. The desktop session writes them each
+gliff's default, `gpu`, failed without a usable GPU instead of falling back to the CPU when
+tested with 0.4.3, and gliff's capture and video selection code is the same in 0.5.1, which is
+why the container sets these. The desktop session writes them each
 boot to `/run/omanywhere/sshd/gliff.conf`, which sshd includes (`SetEnv`). Flags you pass to
 the server still win, such as `gliff --server-bin 'gliff-server --low-bandwidth' omanywhere-NAME`.
 
