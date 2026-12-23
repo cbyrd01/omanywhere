@@ -15,6 +15,10 @@ its owners.
 Version 0, experimental: commands, flags and the image's layout may change. There is no
 prebuilt image, so you build it yourself.
 
+Releases are tags of this repository, named for the Omarchy release they were tested with plus
+our own revision, such as `v4.6.2-r1`. A tag doesn't pin Omarchy: `make image` installs what
+Omarchy's stable channel ships on the day you build.
+
 ## Requirements
 
 - A Linux host with Docker 29 or newer and `make`. The build needs about 30 GB of free disk,
@@ -50,7 +54,7 @@ troubleshooting.
 `make image` builds stock Omarchy. `make image PATCHES=1` builds `omanywhere:dev-patched`
 instead: the same image plus fixes that Omarchy's projects have under review but haven't
 released, each an open upstream pull request ([patches/README.md](patches/README.md)). With
-Omarchy 4.6.1 and gliff 0.5.1 they are:
+Omarchy 4.6.2 and gliff 0.5.1 they are:
 
 - gliff keeps the desktop at the client's window size across a config reload, such as a theme
   change
