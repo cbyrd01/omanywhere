@@ -46,6 +46,9 @@ Every `make` target takes `PATCHES=1` for the patched image, `omanywhere:dev-pat
 ([patches/README.md](patches/README.md)), such as `make image PATCHES=1` and
 `make test-gliff PATCHES=1`.
 
+`make image FRESH=1` builds without Docker's cache, which may hold an older Omarchy than its
+stable channel ships now.
+
 CI runs `make lint`, and `make test` on the stock and the patched image, only, because its runners have no GPU, DRM card or
 `/dev/kvm`. A pull request that touches the desktop session, the GPU paths or gliff should
 include the results of the legs that need a device:

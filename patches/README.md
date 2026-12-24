@@ -43,7 +43,7 @@ than the one its `target` names. Then:
    with its last patch, and update the table above.
 2. If it doesn't, rebase the patch onto the new release with no change to its code, and
    update `target`: the package version, and for gliff the archive URL and its sum.
-3. Refresh the Omarchy that Docker has cached from an earlier build:
-   `docker build --no-cache-filter system -f image/Containerfile -t omanywhere:dev .`
-4. Build with `make image PATCHES=1` and run `make test PATCHES=1`, and `tests/gliff.sh`
+3. Build both images without Docker's cache, which may hold an older Omarchy:
+   `make image FRESH=1` and `make image PATCHES=1 FRESH=1`.
+4. Run `make test PATCHES=1`, and `tests/gliff.sh`
    and `tests/desktop.sh` on a GPU host.
