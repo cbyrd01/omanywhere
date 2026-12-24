@@ -16,8 +16,13 @@ Version 0, experimental: commands, flags and the image's layout may change. Ther
 prebuilt image, so you build it yourself.
 
 Releases are tags of this repository, named for the Omarchy release they were tested with plus
-our own revision, such as `v4.6.2-r1`. A tag doesn't pin Omarchy: `make image` installs what
-Omarchy's stable channel ships on the day you build.
+our own revision, such as `v4.6.2-r1`. They are source only. A tag doesn't pin Omarchy: a
+fresh build installs what Omarchy's stable channel ships that day. After an earlier build,
+`make image` can reuse Docker's cached Omarchy, so to get a newer one, first run:
+
+```sh
+docker build --no-cache-filter system -f image/Containerfile -t omanywhere:dev .
+```
 
 ## Requirements
 
