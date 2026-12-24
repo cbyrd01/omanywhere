@@ -35,9 +35,14 @@ BASE_IMAGE := $(shell awk -F= '/^ARG BASE_IMAGE=/ { print $$2; exit }' image/Con
 verify-base: tools
 	TOOLS_IMAGE=$(TOOLS_IMAGE) scripts/verify-base $(BASE_IMAGE)
 
+# FRESH=1: build without Docker's cache, to get the packages Omarchy ships now.
+# --no-cache-filter system isn't enough: BuildKit can still take the final
+# COPY --from=root from the cache, and the image keeps the old packages.
+FRESH ?=
+
 # The repository root is the build context (.dockerignore trims it).
 image: verify-base
-	docker build -f image/Containerfile $(if $(patched),--build-arg ROOT=patched) -t $(IMAGE) .
+	docker build $(if $(filter 1,$(FRESH)),--no-cache) -f image/Containerfile $(if $(patched),--build-arg ROOT=patched) -t $(IMAGE) .
 
 # The legs that need no device. The desktop's and gliff's legs need a card or
 # /dev/kvm: test-desktop, test-desktop-vm, test-gliff and test-gliff-vm.
