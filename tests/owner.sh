@@ -134,17 +134,26 @@ out=$(polkit_asks "$first") && fail "polkit answered yes for $user, though there
 [[ $out == *"requires authentication but no agent is available"* ]] || fail "polkit did not ask for authentication: $out"
 pass "sudo works with the password from /run/secrets/password, which the journal doesn't contain, and asks for it; polkit refuses; no passwordless rule, idle.lock untouched"
 
-# lib/seccomp.json allows the namespaces the browser's sandbox makes; with
-# Docker's default profile it crashes at start. Omarchy's browser is Google
-# Chrome since 4.6 and Chromium before.
-browser=$(cexec "$first" sh -c 'command -v google-chrome-stable || command -v chromium') ||
-  fail "neither Google Chrome nor Chromium is installed"
-browser=${browser##*/}
+# Check the saved handlers too. Omarchy can fall back to Chromium when
+# mimeapps.list still points at a browser that isn't installed.
+mimeapps=/home/$user/.config/mimeapps.list
+for type in text/html x-scheme-handler/{http,https,about,unknown}; do
+  cexec "$first" grep -Fxq "$type=chromium.desktop" "$mimeapps" ||
+    fail "$type does not default to Chromium"
+done
+[[ $(cexec "$first" runuser -u "$user" -- env XDG_CURRENT_DESKTOP=Hyprland omarchy-default-browser) == chromium ]] ||
+  fail "Omarchy did not select Chromium"
+cexec "$first" runuser -u "$user" -- env OMARCHY_PATH=/usr/share/omarchy omarchy-install-browser-extensions --check chromium ||
+  fail "Chromium extensions are missing"
+pass "new home uses Chromium for links and web apps, with Omarchy's extensions"
+
+# lib/seccomp.json allows the namespaces the browser's sandbox makes. With
+# Docker's default profile it crashes at start.
 out=$(cexec "$first" runuser -u "$user" -- env HOME=/tmp/browser-test \
-  "$browser" --headless=new --dump-dom 'data:text/html,<p>sandboxed</p>' 2>&1) ||
-  fail "$browser failed in the container: $out"
-grep -F '<p>sandboxed</p>' >/dev/null <<<"$out" || fail "$browser did not render the page: $out"
-pass "$browser runs with its sandbox (lib/seccomp.json)"
+  chromium --headless=new --dump-dom 'data:text/html,<p>sandboxed</p>' 2>&1) ||
+  fail "Chromium failed in the container: $out"
+grep -F '<p>sandboxed</p>' >/dev/null <<<"$out" || fail "Chromium did not render the page: $out"
+pass "Chromium runs with its sandbox (lib/seccomp.json)"
 # The namespaces it allows don't reach netfilter: in a user and network
 # namespace of its own, the owner gets a route netlink socket but no
 # NETLINK_NETFILTER one, even with the protocol's upper 32 bits set.
@@ -204,6 +213,7 @@ pass "machine-id $machine_id, kept in the state volume"
 # file, there is no password (so sudo, polkit and the idle lock ask for none),
 # and Omarchy has (as far as this container knows)
 # recorded groups, mounted in to exercise that path.
+cexec "$first" runuser -u "$user" -- env XDG_CURRENT_DESKTOP= xdg-mime default other.desktop x-scheme-handler/https
 cleanup "$first"
 printf '%s\n' video docker no-such-group >"$tmp/groups"
 start_container "$second" "${volumes[@]}" \
@@ -220,6 +230,9 @@ log=$(cexec "$second" journalctl -b -u omanywhere-owner.service --no-pager)
 grep -q 'already ran' <<<"$log" ||
   fail "the owner unit's journal does not say the user setup was skipped"
 pass "uid $uid kept; first-install user setup not run again (marker mtime $marker_time)"
+cexec "$second" grep -Fxq 'x-scheme-handler/https=other.desktop' "$mimeapps" ||
+  fail "recreating the container reset the owner's browser choice"
+pass "recreating the container kept the owner's browser choice"
 
 # Recorded video, docker and no-such-group: video is added; docker never is,
 # and no-such-group doesn't exist.

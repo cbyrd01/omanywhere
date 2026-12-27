@@ -260,6 +260,11 @@ if as_owner omarchy-done check finalize-user; then
 else
   echo "Running Omarchy's first-install user setup for $user"
   as_owner omarchy-provision-user --first-install
+  # Omarchy sets all five handlers to Chrome, even when it isn't installed.
+  # Match its XDG setup before the session starts. On later boots the owner
+  # may have chosen another browser.
+  as_owner env XDG_CURRENT_DESKTOP= xdg-mime default chromium.desktop \
+    text/html x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about x-scheme-handler/unknown
 fi
 
 # Omarchy's shell locks the screen after idle.lock seconds (0 turns it off;
