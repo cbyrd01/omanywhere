@@ -3,7 +3,7 @@ Upstream: https://github.com/omacom/gliff/pull/92
 Author: wynandt, in omacom/gliff#92, and Omabot and Omarchybot, who reduced
 it to this and bounded its retries in the same pull request
 Taken from: the pull request's head, 14577aed3892f3a531db08478d166cde792a2030
-(2026-12-17), rebased onto v0.5.1 with no change to its code
+(2026-12-17), rebased onto v0.5.2 with no change to its code
 License: MIT, as gliff
 Drop when: Omarchy ships a gliff with this fix
 
@@ -15,10 +15,10 @@ mode the client asked for again, at most once a second while frames still
 mismatch. A reload that changes only the scale isn't noticed.
 
 diff --git c/crates/gliff-server/src/session.rs w/crates/gliff-server/src/session.rs
-index 28350ff..ee8f73e 100644
+index 5359a11..09912d7 100644
 --- c/crates/gliff-server/src/session.rs
 +++ w/crates/gliff-server/src/session.rs
-@@ -278,6 +278,7 @@ where
+@@ -280,6 +280,7 @@ where
          fps_cmd,
          encode_us: 0.0,
          next_send_at: Instant::now(),
@@ -26,7 +26,7 @@ index 28350ff..ee8f73e 100644
          last_frame: None,
          refines: MAX_REFINES,
          next_refine_at: Instant::now(),
-@@ -527,6 +528,7 @@ struct Session {
+@@ -529,6 +530,7 @@ struct Session {
      encode_us: f64,
      /// The pace slot for the next frame.
      next_send_at: Instant,
@@ -34,7 +34,7 @@ index 28350ff..ee8f73e 100644
      /// The last frame that went out, kept for still-picture refinement and
      /// for the keyframe after a ladder step on a static screen. It pins one
      /// capture ring slot, which the ring's extra buffer pays for.
-@@ -828,6 +830,38 @@ impl Session {
+@@ -830,6 +832,38 @@ impl Session {
          seen.unwrap_or(scale)
      }
  
@@ -73,7 +73,7 @@ index 28350ff..ee8f73e 100644
      fn on_capture(&mut self, ev: Option<Incoming>) -> Result<ControlFlow<()>> {
          match ev {
              Some(Incoming::Frame(image)) => {
-@@ -858,6 +892,9 @@ impl Session {
+@@ -860,6 +894,9 @@ impl Session {
                      }
                      tracing::info!(width = size.0, height = size.1, "mirrored output resized");
                  }

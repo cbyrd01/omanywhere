@@ -138,7 +138,7 @@ and lock screen problems, and how to check whether Gliff is using the GPU. The
 [the Gliff target](patches/gliff/target) and [the Omarchy target](patches/omarchy/target).
 If either package has moved on, use the stock build until the patches catch up.
 
-With Omarchy 4.6.3 and Gliff 0.5.1, the patches fix two display issues.
+With Omarchy 4.6.3 and Gliff 0.5.2, the patches fix two display issues.
 
 - Gliff keeps the desktop at the client's window size across a config reload, such as a theme
   change
