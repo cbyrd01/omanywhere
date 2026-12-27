@@ -162,6 +162,8 @@ RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
 # pacman pick maplemono-nf-cn (320 MiB) for sway and qt6-webengine's ttf-font,
 # and Omarchy 4.6's set then asks for maplemono-nf-cn-basic, which conflicts
 # with it.
+# Keep the upstream package list intact. Select Chromium here and leave the
+# three proprietary apps for users to install from Omarchy if they want them.
 # mesa provides libva-mesa-driver (merged into it in 2024); naming it keeps the
 # driver list readable. No kernel: the container runs on the host's.
 # NVIDIA: the driver's userspace comes from the host through CDI at run time,
@@ -175,10 +177,11 @@ RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
     pkg=/var/cache/pacman/pkg/$(pacman -Spdd --print-format %f omarchy) && \
     src=$(mktemp -d) && \
     bsdtar -xf "$pkg" -C "$src" usr/bin/omarchy-pkg-defaults usr/share/omarchy/install && \
-    defaults=$(OMARCHY_PATH="$src/usr/share/omarchy" "$src/usr/bin/omarchy-pkg-defaults" x86) && \
+    defaults=$(OMARCHY_PATH="$src/usr/share/omarchy" "$src/usr/bin/omarchy-pkg-defaults" x86 | \
+      grep -vxE 'google-chrome|chromium|obsidian|superwhisper-bin') && \
     rm -rf "$src" && \
     test -n "$defaults" && \
-    pacman -S --noconfirm --needed omarchy $defaults \
+    pacman -S --noconfirm --needed omarchy $defaults chromium \
       mesa vulkan-radeon vulkan-intel intel-media-driver libva-mesa-driver \
       libva-nvidia-driver vulkan-icd-loader
 

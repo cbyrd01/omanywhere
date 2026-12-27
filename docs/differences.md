@@ -10,6 +10,8 @@ on 2026-11-24.
 
 ## The short version
 
+- **Default apps.** New homes use Chromium. Google Chrome, Obsidian and Superwhisper
+  are [optional installs](../README.md#default-apps).
 - **One package of our own.** `omanywhere` adds only new files and drop-ins, and
   `pacman -Qkk omanywhere` finds none altered. None replaces a file another package owns.
 - **One file edited in place:** `/etc/pacman.conf` gets `DisableSandboxFilesystem`
@@ -47,7 +49,7 @@ on 2026-11-24.
 
 | Change | From | Why |
 |---|---|---|
-| `omarchy` and every package in Omarchy's x86 defaults | Arch | The stock desktop. `pacman -Qm` lists only `omanywhere`. |
+| `omarchy` and its x86 defaults with Chromium in place of Google Chrome, omitting Obsidian and Superwhisper | Omarchy | Leave the three proprietary apps to the user. The build filters the output of `omarchy-pkg-defaults x86` without editing the package list. Reinstalling all upstream defaults can bring them back. |
 | Arch packages come from Omarchy's stable mirror, as on Omarchy, and the build fails if any package is newer than its repository | Arch | The base image must match Omarchy's snapshot, which can lag Arch (Hyprland, for one). |
 | Omarchy's signing key imported from `image/keys/`, checked by sha256 and fingerprint | Arch | `SigLevel` stays `Required DatabaseOptional`. |
 | `DisableSandboxFilesystem` added to `/etc/pacman.conf`, and put back by a hook in the owner's `~/.config/omarchy/hooks/pre-refresh-pacman.d/` when `omarchy-refresh-pacman` or `omarchy-channel-set` rewrite the file | Omarchy | **Workaround.** pacman's download sandbox applies Landlock before it sets `no_new_privs`, which the kernel refuses to root without `CAP_SYS_ADMIN`. Arch's official image sets the same line. Signature checks are unaffected. The owner may remove the hook. |
@@ -97,6 +99,7 @@ Changed or added:
 |---|---|---|
 | The owner account (`omarchy`, uid 1000 by default) is made each boot from the container's inputs, with its home in a volume | Omarchy | There's no installer in an image. |
 | `omarchy-provision-user --first-install` runs as the owner the first time a home volume is used | Omarchy | It's Omarchy's own user setup, which its installer runs. |
+| The owner unit sets the five browser MIME handlers to `chromium.desktop` after first install | Omarchy | Omarchy 4.6.3 sets them to Chrome even when it's absent. Hyprland still routes links through Omarchy's launcher. Later boots keep the user's choice. |
 | The owner's groups: `wheel`, the groups Omarchy records, less `docker`, and `input` only when a package needs it | Omarchy | No Docker socket in the container. |
 | Each DRM node runc made in the container's `/dev` moves to the image's `video` (card) or `render` (renderD) group, and the owner joins those | Omarchy | Hyprland opens the card through the owner's groups, with no logind device handoff. The node's host gid could be any group here, such as `empower`. |
 | `/etc/sudoers.d/00-omanywhere-wheel`: `%wheel ALL=(ALL:ALL) ALL` | Omarchy | Omarchy's installer writes its own copy. Sorting first keeps Omarchy's narrower `NOPASSWD` rules in force. |
@@ -145,6 +148,6 @@ Only in `make image PATCHES=1`: upstream fixes Omarchy hasn't released yet
 
 | Change | From | Why |
 |---|---|---|
-| `gliff 0.5.1-1.1` replaces Omarchy's `0.5.1-1`: the same release, built by gliff's own `PKGBUILD` with omacom/gliff#92 | Omarchy | gliff 0.5.1's headless output loses its mode on a config reload. pacman owns the files, and Omarchy's next gliff release replaces it. |
+| `gliff 0.5.2-1.1` replaces Omarchy's `0.5.2-1`: the same release, built by gliff's own `PKGBUILD` with omacom/gliff#92 | Omarchy | gliff 0.5.2's headless output loses its mode on a config reload. pacman owns the files, and Omarchy's next gliff release replaces it. |
 | `/usr/share/omarchy/shell/Ui/BackgroundMedia.qml` and `shell/plugins/background/Background.qml` edited in place: `retainWhileLoading` on the desktop background (omacom/omarchy#14084, in part) | Omarchy | The wallpaper goes black for about 0.2 s on each change of size or scale. `pacman -Qkk omarchy` lists both files as modified. |
 | `/usr/share/omanywhere/patches`, a copy of `patches/` | Omanywhere | What the image carries, for `bin/omanywhere status` and `tests/boot.sh`. |

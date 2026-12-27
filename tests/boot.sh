@@ -36,6 +36,10 @@ docker run --rm --name "$seal" --network none --entrypoint /bin/bash "$IMAGE" -c
   if [[ -e /etc/pacman.d/gnupg ]]; then echo "a pacman keyring is in the image"; exit 1; fi
   pkgs=(/var/cache/pacman/pkg/*)
   if (( ${#pkgs[@]} )); then echo "${#pkgs[@]} files in the package cache"; exit 1; fi
+  pacman -Q chromium
+  for pkg in google-chrome obsidian superwhisper-bin; do
+    if pacman -Q "$pkg" 2>/dev/null; then echo "unexpected package in image: $pkg"; exit 1; fi
+  done
   if [[ -s /var/lib/omarchy/image/deferred-steps ]]; then echo "hardware steps are queued for the first boot"; exit 1; fi
 ' || fail "the image is not sealed"
 pass "sealed: no ssh host keys, empty machine-id, no keyring, no package cache, no hardware steps queued"

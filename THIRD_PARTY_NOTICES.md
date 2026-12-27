@@ -41,7 +41,7 @@ are checked.
 
 Changes to [gliff](https://github.com/omacom/gliff) from its open pull request
 [omacom/gliff#92](https://github.com/omacom/gliff/pull/92) by wynandt, Omabot and Omarchybot,
-rebased onto gliff 0.5.1. Each file's header names its pull request and the commit it was
+rebased onto gliff 0.5.2. Each file's header names its pull request and the commit it was
 taken from.
 
 - Copyright (c) 2026 Kevin McConnell, as gliff's `LICENSE`, and the pull requests' authors.

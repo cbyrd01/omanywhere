@@ -1,100 +1,170 @@
 # Omanywhere
 
-Omanywhere runs a stock [Omarchy](https://omarchy.org) desktop in a container with no screen
-attached. You connect to it over ssh with a [gliff](https://github.com/omacom/gliff) client,
-such as gliff itself or [Glifftop](https://github.com/cbyrd01/glifftop). It runs on
-hosts with a GPU and on hosts with only a CPU. It is in the same family as LinuxServer Webtop
-and Kasm Workspaces, with an unmodified Omarchy as the desktop.
+Omanywhere runs an [Omarchy](https://omarchy.org) desktop in a Docker container. You
+can try Omarchy on a Linux machine you already have, keep a separate desktop for testing,
+or run several desktops on a home server and share one GPU between them.
 
-Omanywhere is an unofficial community project based on Arch Linux. It is not affiliated with or
-endorsed by Omacom, Omarchy, Arch Linux, Hyprland or Docker. Omarchy is a pending trademark of
-its owners.
-
-## Status
-
-Version 0, experimental: commands, flags and the image's layout may change. There is no
-prebuilt image, so you build it yourself.
-
-Releases are tags of this repository, named for the Omarchy release they were tested with plus
-our own revision, such as `v4.6.3-r1`. They are source only. A tag doesn't pin Omarchy: a
-fresh build installs what Omarchy's stable channel ships that day. After an earlier build,
-`make image` can reuse Docker's cached Omarchy, so to get a newer one, build
-without the cache:
-
-```sh
-make image FRESH=1
-```
-
-## Requirements
-
-- A Linux host with Docker 29 or newer and `make`. The build needs about 30 GB of free disk,
-  and the image is about 12 GB. On Arch, `sudo bin/omanywhere-host setup` prepares the host,
-  and [`host/cloud-init.yaml`](host/cloud-init.yaml) does it all on a new cloud host (see
-  [Setting up a host](docs/usage.md#setting-up-a-host)).
-- A DRM card for the desktop: a GPU (NVIDIA through CDI, AMD or Intel), or, on a host with no
-  GPU, a `vkms` card that the host loads. See
-  [CPU and GPU hosts](docs/usage.md#cpu-and-gpu-hosts).
-- A gliff client: [gliff](https://github.com/omacom/gliff) itself, which Omarchy installs, or
-  another such as [Glifftop](https://github.com/cbyrd01/glifftop).
+You connect over SSH with [Gliff](https://github.com/omacom/gliff), which comes with Omarchy,
+or [Glifftop](https://github.com/cbyrd01/glifftop) on a Mac. The host doesn't need a monitor
+or even a GPU. The image uses Omarchy's packages with a few [changes to the default apps](#default-apps).
 
 ## Quick start
 
+Omanywhere is experimental (version 0). There's no prebuilt image yet. The build needs
+about 30 GB of free disk space. The finished image is about 12 GB.
+
+If you're logged in to a Linux desktop with a [supported GPU](docs/usage.md#cpu-and-gpu-hosts),
+Docker 29 or newer, Git, `make` and a key in your SSH agent, you can build the image and
+start a desktop in one go.
+
 ```sh
-make image                      # build omanywhere:dev
-bin/omanywhere up desk          # start omanywhere-desk with your ssh agent's keys
-bin/omanywhere ssh-config desk >>~/.ssh/config
-gliff --headless omanywhere-desk
+git clone https://github.com/cbyrd01/omanywhere.git && cd omanywhere && make image && bin/omanywhere up desk
 ```
 
-`up` publishes ssh on `127.0.0.1` only. The keys that may log in come from your ssh agent,
-`--key FILE` or `--github USER`. By default the owner has no password: sudo and polkit don't
-ask for one, and the idle lock is off. `up --password` gives the owner one. The owner's home and
-the container's identity live in two Docker volumes; `up --data DIR` keeps them in a directory
-instead, where the host's backups reach them. `docker logs omanywhere-desk` shows the boot and
-the container's warnings and errors, as `up` gives systemd a console.
-[docs/usage.md](docs/usage.md) covers every command and flag, access from other machines, and
-troubleshooting.
+When the `desktop` line says `running`, [connect with Gliff or Glifftop](#connect).
+If it says `skipped`, see [Troubleshooting](#troubleshooting). By default, the desktop uses
+[passwordless sudo](#security) and the idle lock is off.
+
+### Other hosts and setup options
+
+For a new Arch Linux cloud server, [cloud-init](docs/usage.md#a-new-cloud-host) can build
+the image and start your first desktop on boot. For an existing Linux host, start with
+a checkout.
+
+```sh
+git clone https://github.com/cbyrd01/omanywhere.git
+cd omanywhere
+```
+
+On Arch Linux, `sudo bin/omanywhere-host setup` can install Docker and `make` and configure
+the host for your hardware. It asks first. Installing packages runs a full system upgrade.
+See [Setting up a host](docs/usage.md#setting-up-a-host) for Docker access and NVIDIA drivers.
+
+Run `make image` to build `omanywhere:dev`. Then choose how to start the desktop.
+
+- **AMD, Intel or NVIDIA (via CDI)**. Run `bin/omanywhere up desk`. If the GPU is on a server
+  with no display of its own, see [DRM master](docs/usage.md#drm-master) for when to add
+  `--drm-master allow`.
+- **CPU-only Arch Linux host**. After host setup, give each desktop its own virtual display
+  card (`vkms`).
+
+  ```sh
+  sudo bin/omanywhere-host vkms add desk
+  bin/omanywhere up desk --gpu vkms
+  ```
+
+By default, `up` uses the public keys in the host's SSH agent. If you're connecting from
+another machine, add `--key FILE` to the `up` command with a copy of that machine's public
+key on the host, or use `--github USER` to get your public keys from GitHub.
+
+### Connect
+
+On the Linux host, print the SSH settings for the desktop.
+
+```sh
+bin/omanywhere ssh-config desk
+```
+
+Copy the block into `~/.ssh/config` on the machine you'll connect from. If that's a
+different machine, add `ProxyJump you@your-server` inside the block, using your usual SSH
+login for the Linux host. The container listens on the host's `127.0.0.1` by default, so
+you can [connect through the host](docs/usage.md#ssh) without opening another port.
+
+- With Gliff, run `gliff --headless omanywhere-desk` to open the desktop in a window.
+- In Glifftop, connect to `omanywhere-desk` and choose **Virtual Screen**.
+
+## Default apps
+
+New desktops use Chromium for browsing and web apps. Google Chrome, Obsidian and
+Superwhisper are optional. To install any of them, run the corresponding command in
+a terminal on the Omarchy desktop.
+
+| App | Command |
+|---|---|
+| Google Chrome | `omarchy default browser chrome` installs Chrome and makes it the default |
+| Obsidian | `omarchy pkg add obsidian` |
+| Superwhisper | `omarchy install dictation superwhisper` |
+
+If you're reusing a home directory, Omanywhere leaves your browser settings alone.
+To switch to Chromium, run `omarchy default browser chromium`. Apps you install stay
+until you [remove the container](#stop-or-recreate-a-desktop).
+
+## Versions and updates
+
+[Releases](https://github.com/cbyrd01/omanywhere/releases) are source only. In
+`v4.6.3-r1`, `4.6.3` is the Omarchy version we tested and `r1` is the Omanywhere revision.
+A fresh build installs what Omarchy's stable channel ships on the day you build it.
+Docker can reuse older packages from its cache. To build from the current channel and
+check which version you got, run
+
+```sh
+make image FRESH=1
+docker run --rm --entrypoint pacman omanywhere:dev -Q omarchy
+```
+
+To move an existing desktop to the new image, [recreate the container](#stop-or-recreate-a-desktop).
+
+## Stop or recreate a desktop
+
+Closing the Gliff window leaves the desktop running. To stop it and keep the container,
+run `docker stop omanywhere-desk`. Run `bin/omanywhere up desk` to start it again, including
+after a host reboot.
+
+`bin/omanywhere down desk` removes the container. The next `up` creates a new one from the
+image. Your home directory and the desktop's SSH host key survive in Docker volumes.
+System packages you installed in the container are gone.
+
+To keep those volumes where your host's backups can reach them, use
+[`--data DIR`](docs/usage.md#keeping-the-volumes-in-a-directory) on the first `up`. To
+remove the volumes and settings too, see [`down --purge`](docs/usage.md#commands).
+
+## Troubleshooting
+
+Run these on the Linux host to check the desktop session and read the boot log.
+
+```sh
+bin/omanywhere status desk
+docker logs omanywhere-desk
+```
+
+The [troubleshooting guide](docs/usage.md#troubleshooting) covers skipped desktops, login
+and lock screen problems, and how to check whether Gliff is using the GPU. The
+[usage guide](docs/usage.md) lists all commands and options.
 
 ## Patched builds
 
-`make image` builds stock Omarchy. `make image PATCHES=1` builds `omanywhere:dev-patched`
-instead: the same image plus fixes that Omarchy's projects have under review but haven't
-released, each an open upstream pull request ([patches/README.md](patches/README.md)). With
-Omarchy 4.6.3 and gliff 0.5.1 they are:
+`make image` uses unmodified Omarchy packages. The optional `make image PATCHES=1` build adds
+[upstream fixes](patches/README.md) under review. It requires the exact versions in
+[the Gliff target](patches/gliff/target) and [the Omarchy target](patches/omarchy/target).
+If either package has moved on, use the stock build until the patches catch up.
 
-- gliff keeps the desktop at the client's window size across a config reload, such as a theme
+With Omarchy 4.6.3 and Gliff 0.5.2, the patches fix two display issues.
+
+- Gliff keeps the desktop at the client's window size across a config reload, such as a theme
   change
   ([omacom/gliff#92](https://github.com/omacom/gliff/pull/92)).
 - The wallpaper stays on screen while the desktop changes size, instead of going black for
   about 0.2 s ([omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part).
 
-`OMANYWHERE_IMAGE=omanywhere:dev-patched bin/omanywhere up NAME` starts a desktop from it.
-The build fails when Omarchy ships another gliff or Omarchy release than the patches were made
-for, and each patch goes once Omarchy releases its fix.
-
-## Uses
-
-- A cloud desktop per person.
-- A shared GPU machine in a homelab or rack, one Omarchy per user.
-- Disposable sandboxes for agents.
-- Acceptance tests and CI for Omarchy work.
-- Demo and classroom machines.
+To start a new desktop from the patched image, run
+`OMANYWHERE_IMAGE=omanywhere:dev-patched bin/omanywhere up NAME`.
 
 ## Host size
 
-Estimates for one desktop, not yet tested at these limits:
+These estimates are for one desktop. The lower limits haven't been tested.
 
 | Host | Memory | CPU |
 |---|---|---|
 | With a GPU | 2 GB | 0.5 core |
-| CPU-only (vkms) | 2 GB | 2 cores |
+| CPU-only (`vkms`) | 2 GB | 2 cores |
 
 - An idle desktop with no client connected used 0.8 to 1.0 GiB of memory on both kinds of
-  host. That leaves about 1 GiB for apps; a browser with many tabs needs more.
+  host. That leaves about 1 GiB for apps. A browser with many tabs needs more.
 - With a GPU, rendering and encoding run on the GPU, and the idle container used under 1% of
   one core.
 - CPU-only, in an active session at 1060x618, Hyprland (llvmpipe) used 0.4 to 2.3 cores and
-  gliff's encoder 0.1 to 0.15 cores. A 1080p session costs more.
+  Gliff's encoder 0.1 to 0.15 cores. Allow [about 2.5 to 3.5 cores](docs/usage.md#cpu-and-gpu-hosts)
+  for an active 1080p session.
 
 ## How it works
 
@@ -102,11 +172,11 @@ Estimates for one desktop, not yet tested at these limits:
   where a stock install would start its display manager (greetd, or sddm before 4.6).
 - Hyprland needs a DRM card even with no screen. On a GPU, the card's connectors are the
   host's displays, so the session keeps Hyprland off them and draws on a headless output. On
-  a CPU-only host, the container's vkms card is its monitor.
-- gliff-server, from Omarchy's base packages, captures the desktop and injects input through
-  Wayland, so the container needs no input devices or seat. The container sets gliff's video
-  and capture modes for its card, so a plain gliff client needs no flags.
-- ssh is the only way in. It takes keys, or only the password on a
+  a CPU-only host, the container's `vkms` card is its monitor.
+- `gliff-server`, from Omarchy's base packages, captures the desktop and injects input through
+  Wayland. The container needs no input devices or seat. It sets Gliff's video and capture
+  modes to match the card.
+- SSH is the only way in. It takes keys, or only the password on a
   [password-only desktop](docs/usage.md#password-only-desktops).
 - The container runs with no `--privileged`, no added capabilities, and no host network or
   cgroups. Its seccomp profile is Docker's default plus the namespaces Chromium's sandbox
@@ -114,6 +184,12 @@ Estimates for one desktop, not yet tested at these limits:
   image without `bin/omanywhere`.
 
 ## Security
+
+To set a password for sudo and the lock screen while keeping SSH key login, use
+`--password --key FILE` or `--password --github USER` on the first `up`. On a new desktop,
+`--password` alone selects [password-only SSH login](docs/usage.md#password-only-desktops)
+and skips your SSH agent. For `desk`, the generated password is in
+`~/.config/omanywhere/desk/password` on the host.
 
 - With no password, any program running as the owner can become root in the container. With
   rootful Docker, that is uid 0 on the host, confined only by the container's limits. Use
@@ -128,7 +204,8 @@ Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 ## Rules
 
 1. **Omarchy stays stock.** Install the official `omarchy` packages from Omarchy's own signed
-   repositories, unmodified. Add one package of our own (`omanywhere`) and change no file
+   repositories, unmodified. Choose the [default apps](#default-apps) at build time.
+   Add one package of our own (`omanywhere`) and change no file
    Omarchy owns, as [try-omarchy](https://github.com/omacom/try-omarchy) does. The one
    exception is opt-in: the [patched build](#patched-builds) carries upstream fixes Omarchy
    hasn't released yet, and `make image` has none of them.
@@ -149,6 +226,10 @@ image and a stock Omarchy install, and why.
 [CONTRIBUTING.md](CONTRIBUTING.md) covers building, testing and sending a change.
 
 ## License and credits
+
+Omanywhere is an unofficial community project based on Arch Linux. It is not affiliated with or
+endorsed by Omacom, Omarchy, Arch Linux, Hyprland or Docker. Omarchy is a pending trademark of
+its owners.
 
 Omanywhere is under the MIT License ([LICENSE](LICENSE)). It is built on:
 
