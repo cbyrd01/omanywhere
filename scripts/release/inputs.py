@@ -14,7 +14,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from inventory import sha
-from recover import recover
+from recover import recover, signed_payload
 from recipes import verified_inventory
 
 
@@ -231,18 +231,6 @@ def verify_signature(signature, payload, recipe, keys, decompress=None, certific
                     if len(key) >= 40 and key in fingerprints:
                         return key
         raise ValueError('signature not from a declared key')
-
-
-def signed_payload(payloads, row):
-    name = row['name'].rsplit('.', 1)[0]
-    key = row['recipe']
-    if (key, name) in payloads:
-        return payloads[key, name], None
-    if name.endswith(('.tar', '.patch')):
-        for ext, command in (('.xz', 'xz'), ('.gz', 'gzip'), ('.zst', 'zstd')):
-            if (key, name + ext) in payloads:
-                return payloads[key, name + ext], command
-    return None, None
 
 
 def signatures(inputs, grouped, hosts, cache, saved):

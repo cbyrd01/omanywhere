@@ -1,0 +1,114 @@
+name: Track Omarchy stable
+
+on:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Propose the next revision of the current published version
+        type: boolean
+        default: false
+      dry_run:
+        description: Check for updates without creating a branch
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: track-omarchy-stable
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'cbyrd01/omanywhere' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.stable.outputs.tag }}
+      package: ${{ steps.stable.outputs.package }}
+      changed: ${{ steps.stable.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: stable
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          options=()
+          if [[ $REVISION == true ]]; then options+=(--revision); fi
+          python3 -B scripts/release/stable.py --output "$GITHUB_OUTPUT" "${options[@]}"
+          cat "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+
+  branch:
+    needs: check
+    if: needs.check.outputs.changed == 'true' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      branch: ${{ steps.push.outputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recheck the proposal and create a new branch
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PACKAGE: ${{ needs.check.outputs.package }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          python3 -B - <<'PY'
+          import os, subprocess, sys
+          sys.path.insert(0, 'scripts/release')
+          import stable
+          tags = subprocess.check_output(['git', 'tag'], text=True).splitlines()
+          old, new = stable.propose(os.environ['PACKAGE'], tags, os.environ['REVISION'] == 'true', write=True)
+          if old == new or new != os.environ['TAG']:
+              raise SystemExit('Upstream proposal changed')
+          PY
+          branch="updates/omarchy-$PACKAGE-$TAG"
+          echo "Review [the changes](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)." >> "$GITHUB_STEP_SUMMARY"
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            echo "Existing branch left untouched."
+            exit 0
+          else
+            [[ $? == 2 ]] || exit 1
+          fi
+          [[ $(git ls-remote origin refs/heads/main | cut -f1) == "$GITHUB_SHA" ]]
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u -- lib/release.bash patches
+          git diff --cached --check
+          git commit -m "Track Omarchy $PACKAGE for $TAG"
+          git -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: [check, branch]
+    if: vars.OMANYWHERE_OPEN_PRS == 'true' && needs.branch.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.branch.outputs.branch }}
+          PACKAGE: ${{ needs.check.outputs.package }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "Track Omarchy $PACKAGE for $TAG" \
+            --body "The stable package signature and patch checks passed. Review the stock and patched test results before merging. Publication is separate."

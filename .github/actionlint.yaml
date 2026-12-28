@@ -1,2 +1,2 @@
 self-hosted-runner:
-  labels: [omanywhere-release]
+  labels: [omanywhere-release, omanywhere-prepare]

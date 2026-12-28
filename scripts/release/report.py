@@ -51,6 +51,9 @@ def check_rows(expected, rows):
         status = row['status']
         if status == 'downloaded' and source['status'] in ('pending', 'vcs'):
             continue
+        if (status == 'downloaded' and source['status'] == 'unsupported' and
+                row.get('recovered') and source.get('sums')):
+            continue
         if (status == 'signature' and row.get('payload') in payloads and
                 row.get('signer') in source.get('keys', []) and source['name'].endswith(('.asc', '.sig', '.sign'))):
             continue

@@ -569,7 +569,7 @@ cmd_up() {
   while (($#)); do
     case $1 in
       --release)
-        valid_release "${2:-}" || die "--release takes a version such as v4.6.3-r2"
+        valid_release "${2:-}" || die "--release takes a version such as $default_release"
         [[ -z $opt_release ]] || die "pass --release once"
         [[ -z ${OMANYWHERE_IMAGE:-} ]] || die "choose either --release or OMANYWHERE_IMAGE"
         opt_release=$2
