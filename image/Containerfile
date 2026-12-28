@@ -178,6 +178,42 @@ FROM $ROOT AS root
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
+# omarchy-nvim caches a separate Git checkout of hackerman.nvim without a
+# license. Omit it before the final scratch copy. Drop the eager install
+# from both config templates so opening Neovim offline won't trigger a clone.
+# Omarchy's Hackerman desktop theme keeps its on-demand Neovim spec.
+RUN python - <<'PY'
+import json
+from pathlib import Path
+import re
+import shutil
+
+plugin = "hackerman.nvim"
+for data in (Path("/etc/skel/.local/share/nvim"), Path("/usr/share/omarchy-nvim/data")):
+    checkout = data / "lazy" / plugin
+    if checkout.exists():
+        shutil.rmtree(checkout)
+for config in (Path("/etc/skel/.config/nvim"), Path("/usr/share/omarchy-nvim/config")):
+    themes = config / "lua/plugins/all-themes.lua"
+    if themes.exists():
+        original = themes.read_text()
+        filtered = re.sub(r'(?m)^[ \t]*\{\s*"bjarneo/hackerman\.nvim",[^{}]*\},[ \t]*\n', '', original)
+        if plugin in filtered:
+            raise SystemExit(f"Review changed plugin spec in {themes}")
+        if filtered != original:
+            themes.write_text(filtered)
+    lock = config / "lazy-lock.json"
+    if lock.exists():
+        original = lock.read_text()
+        pins = json.loads(original)
+        if plugin in pins:
+            del pins[plugin]
+            filtered = re.sub(r'(?m)^[ \t]*"hackerman\.nvim":.*,\n', '', original)
+            if json.loads(filtered) != pins:
+                raise SystemExit(f"Review changed lockfile in {lock}")
+            lock.write_text(filtered)
+PY
+
 # Seal: nothing that belongs to one machine. (The package cache was a cache
 # mount, so the image has none; tests/boot.sh checks.)
 # - An empty machine-id, kept in the state volume: /etc/machine-id is a

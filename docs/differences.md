@@ -14,7 +14,9 @@ on 2026-11-24.
   are [optional installs](../README.md#default-apps).
 - **One package of our own.** `omanywhere` adds only new files and drop-ins, and
   `pacman -Qkk omanywhere` finds none altered. None replaces a file another package owns.
-- **One file edited in place:** `/etc/pacman.conf` gets `DisableSandboxFilesystem`
+- **Neovim.** The image omits the cached `hackerman.nvim` plugin and its entries
+  in the default plugin list and lockfile. The Hackerman desktop theme remains available.
+- **Pacman.** `/etc/pacman.conf` gets `DisableSandboxFilesystem`
   ([Packages](#packages)). pacman has no drop-in directory.
 - **Everything else** that `pacman -Qkk` reports as changed (PAM, cups, ufw, plymouth, sddm,
   faillock, skel `.bashrc`, `/etc/passwd`) is changed by Omarchy's own `omarchy-apply-system`
@@ -49,6 +51,7 @@ on 2026-11-24.
 | Change | From | Why |
 |---|---|---|
 | `omarchy` and its x86 defaults with Chromium in place of Google Chrome, omitting Obsidian and Superwhisper | Omarchy | Leave the three proprietary apps to the user. The build filters the output of `omarchy-pkg-defaults x86` without editing the package list. Reinstalling all upstream defaults can bring them back. |
+| `omarchy-nvim` without the cached `hackerman.nvim` checkout | Omarchy | The plugin has no license statement in the packaged revision. The build removes its Git checkout and edits `all-themes.lua` and `lazy-lock.json` in both config templates. Expect these differences in `pacman -Qkk omarchy-nvim`. A package update can restore the templates and cache. Existing home volumes are left alone. |
 | Arch packages come from Omarchy's stable mirror, as on Omarchy, and the build fails if any package is newer than its repository | Arch | The base image must match Omarchy's snapshot, which can lag Arch (Hyprland, for one). |
 | Omarchy's signing key imported from `image/keys/`, checked by sha256 and fingerprint | Arch | `SigLevel` stays `Required DatabaseOptional`. |
 | `DisableSandboxFilesystem` added to `/etc/pacman.conf`, and put back by a hook in the owner's `~/.config/omarchy/hooks/pre-refresh-pacman.d/` when `omarchy-refresh-pacman` or `omarchy-channel-set` rewrite the file | Omarchy | **Workaround.** pacman's download sandbox applies Landlock before it sets `no_new_privs`, which the kernel refuses to root without `CAP_SYS_ADMIN`. Arch's official image sets the same line. Signature checks are unaffected. The owner may remove the hook. |

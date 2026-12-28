@@ -40,6 +40,14 @@ docker run --rm --name "$seal" --network none --entrypoint /bin/bash "$IMAGE" -c
   for pkg in google-chrome obsidian superwhisper-bin; do
     if pacman -Q "$pkg" 2>/dev/null; then echo "unexpected package in image: $pkg"; exit 1; fi
   done
+  if [[ -n $(find /etc/skel /usr/share/omarchy-nvim -name hackerman.nvim -print -quit) ]]; then
+    echo "hackerman.nvim is still bundled"; exit 1
+  fi
+  for config in /etc/skel/.config/nvim /usr/share/omarchy-nvim/config; do
+    if grep -Fq hackerman.nvim "$config/lua/plugins/all-themes.lua" "$config/lazy-lock.json"; then
+      echo "hackerman.nvim is still a default in $config"; exit 1
+    fi
+  done
   if [[ -s /var/lib/omarchy/image/deferred-steps ]]; then echo "hardware steps are queued for the first boot"; exit 1; fi
 ' || fail "the image is not sealed"
 pass "sealed: no ssh host keys, empty machine-id, no keyring, no package cache, no hardware steps queued"

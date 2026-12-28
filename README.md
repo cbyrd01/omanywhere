@@ -89,6 +89,10 @@ If you're reusing a home directory, Omanywhere leaves your browser settings alon
 To switch to Chromium, run `omarchy default browser chromium`. Apps you install stay
 until you [remove the container](#stop-or-recreate-a-desktop).
 
+The Hackerman desktop theme is still available. Its Neovim plugin is an optional
+download. To use it, run `omarchy theme set Hackerman` and reopen Neovim while
+online. The theme asks lazy.nvim to install the plugin.
+
 ## Versions and updates
 
 [Releases](https://github.com/cbyrd01/omanywhere/releases) are source only. In
