@@ -133,18 +133,13 @@ and lock screen problems, and how to check whether Gliff is using the GPU. The
 
 ## Patched builds
 
-`make image` uses unmodified Omarchy packages. The optional `make image PATCHES=1` build adds
-[upstream fixes](patches/README.md) under review. It requires the exact versions in
-[the Gliff target](patches/gliff/target) and [the Omarchy target](patches/omarchy/target).
-If either package has moved on, use the stock build until the patches catch up.
+Both images use Omarchy's Gliff package. Gliff 0.5.3 includes the
+[fix for desktop size after a config reload](https://github.com/omacom/gliff/pull/92).
 
-With Omarchy 4.6.3 and Gliff 0.5.2, the patches fix two display issues.
-
-- Gliff keeps the desktop at the client's window size across a config reload, such as a theme
-  change
-  ([omacom/gliff#92](https://github.com/omacom/gliff/pull/92)).
-- The wallpaper stays on screen while the desktop changes size, instead of going black for
-  about 0.2 s ([omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part).
+`make image PATCHES=1` adds a [wallpaper fix](patches/README.md) for
+[Omarchy 4.6.3](patches/omarchy/target). It keeps the wallpaper on screen while
+you resize the desktop. If Omarchy has moved on, use the stock build until the
+patch catches up.
 
 To start a new desktop from the patched image, run
 `OMANYWHERE_IMAGE=omanywhere:dev-patched bin/omanywhere up NAME`.

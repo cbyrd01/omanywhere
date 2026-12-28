@@ -17,9 +17,8 @@
 # Every wait is bounded: by a count, by timeout, or by the process it waits
 # on still running.
 #
-# gliff 0.5.1 fails 4: it doesn't give back its headless output's mode after a
-# config reload (omacom/gliff#92). The patched image carries the fix (make
-# image PATCHES=1, patches/README.md).
+# Gliff 0.5.3 includes omacom/gliff#92. Keep the reload regression test
+# on both images.
 #
 # Usage: tests/gliff.sh (IMAGE defaults to omanywhere:dev).
 # OMANYWHERE_TEST_GPU (required) is bin/omanywhere up's --gpu: auto, nvidia
