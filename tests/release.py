@@ -76,6 +76,33 @@ class CaptureTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
+    def test_signature_selects_tar_stream_within_the_same_recipe(self):
+        row = dict(recipe='one', name='demo.tar.sign')
+        files = {('other', 'demo.tar'): 'wrong', ('one', 'demo.tar.xz'): 'compressed'}
+        self.assertEqual(inputs.signed_payload(files, row), ('compressed', 'xz'))
+        self.assertEqual(inputs.signed_payload(files, dict(row, name='demo.tar.xz.sig')), ('compressed', None))
+        self.assertEqual(inputs.signed_payload(files, dict(row, recipe='absent')), (None, None))
+
+    def test_arch_archive_member_still_needs_the_recipe_checksum(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'objects').mkdir()
+            archive = root / 'demo.tar.gz'
+            with tarfile.open(archive, 'w:gz') as tf:
+                member = tarfile.TarInfo('demo/archive')
+                member.size = 7
+                tf.addfile(member, io.BytesIO(b'payload'))
+            ball = dict(file=archive.name, sha256=inputs.sha(archive), url='archive')
+            row = dict(base='demo', name='archive', url='https://example.org/archive',
+                       sums={'sha256': '0' * 64}, status='pending')
+            with patch('inputs.fetch_file') as download:
+                inputs.retrieve(row, {'example.org'}, root, ball)
+                self.assertEqual(row['status'], 'failed')
+                row.update(status='pending', sums={'sha256': CHECK})
+                inputs.retrieve(row, {'example.org'}, root, ball)
+                self.assertEqual(row['sha256'], CHECK)
+                download.assert_not_called()
+
     def test_report_needs_every_input_and_the_original_checksums(self):
         source = dict(name='src', url='https://example.org/src', sums={'sha256': CHECK}, status='pending')
         result = dict(source, status='downloaded')

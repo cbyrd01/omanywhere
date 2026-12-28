@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -141,7 +142,25 @@ def fetch_file(target, hosts, temp):
     raise ValueError('too many redirects')
 
 
-def retrieve(row, hosts, cache):
+def from_sourceball(row, cache, ball, temp):
+    if not ball or '/' in row['name']:
+        return False
+    path = cache / ball['file']
+    if sha(path) != ball['sha256']:
+        raise ValueError('source archive changed')
+    with tarfile.open(path) as archive:
+        try:
+            member = archive.getmember(row['base'] + '/' + row['name'])
+        except KeyError:
+            return False
+        if not member.isfile():
+            return False
+        with temp.open('wb') as stream:
+            shutil.copyfileobj(archive.extractfile(member), stream)
+    return True
+
+
+def retrieve(row, hosts, cache, ball=None):
     if row['status'] not in ('pending', 'vcs'):
         return
     url = urlsplit(row['url'])
@@ -155,6 +174,8 @@ def retrieve(row, hosts, cache):
                 url = url._replace(netloc='https.git.savannah.gnu.org')
                 row['mirror'] = url.geturl()
             row['commit'] = fetch_git(url, temp)
+        elif from_sourceball(row, cache, ball, temp):
+            row['mirror'] = ball['url']
         else:
             final = fetch_file(url, hosts, temp)
             if final != row['url']:
@@ -176,7 +197,7 @@ def retrieve(row, hosts, cache):
         temp.unlink(missing_ok=True)
 
 
-def verify_signature(signature, payload, recipe, keys):
+def verify_signature(signature, payload, recipe, keys, decompress=None):
     # Only accept a signing key whose full fingerprint appears in validpgpkeys.
     with tempfile.TemporaryDirectory() as home, tarfile.open(recipe) as archive:
         cmd = ['gpg', '--no-options', '--homedir', home, '--batch', '--no-auto-key-retrieve']
@@ -184,8 +205,19 @@ def verify_signature(signature, payload, recipe, keys):
             if member.isfile() and '/keys/pgp/' in member.name and member.name.endswith('.asc'):
                 subprocess.run([*cmd, '--import'], input=archive.extractfile(member).read(),
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
-        result = subprocess.run([*cmd, '--status-fd=1', '--verify', signature, payload], check=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        def verify(path, stdin=None):
+            return subprocess.run([*cmd, '--status-fd=1', '--verify', signature, path],
+                                  stdin=stdin, check=True, timeout=180,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if decompress:
+            # Kernel and Samba releases sign the uncompressed tar stream.
+            with subprocess.Popen([decompress, '-dc', '--', payload], stdout=subprocess.PIPE) as pipe:
+                result = verify('-', pipe.stdout)
+                pipe.stdout.close()
+                if pipe.wait(timeout=30):
+                    raise ValueError('could not decompress the signed payload')
+        else:
+            result = verify(payload)
         for line in result.stdout.decode(errors='replace').splitlines():
             if line.startswith('[GNUPG:] VALIDSIG '):
                 fingerprints = {line.split()[2], line.split()[-1]}
@@ -193,6 +225,18 @@ def verify_signature(signature, payload, recipe, keys):
                     if len(key) >= 40 and key in fingerprints:
                         return key
         raise ValueError('signature not from a declared key')
+
+
+def signed_payload(payloads, row):
+    name = row['name'].rsplit('.', 1)[0]
+    key = row['recipe']
+    if (key, name) in payloads:
+        return payloads[key, name], None
+    if name.endswith('.tar'):
+        for ext, command in (('.xz', 'xz'), ('.gz', 'gzip')):
+            if (key, name + ext) in payloads:
+                return payloads[key, name + ext], command
+    return None, None
 
 
 def signatures(inputs, grouped, hosts, cache, saved):
@@ -203,7 +247,7 @@ def signatures(inputs, grouped, hosts, cache, saved):
         if row['status'] != 'unverified' or not row.get('keys'):
             continue
         target = urlsplit(row['url'])
-        payload = payloads.get((row['recipe'], row['name'].rsplit('.', 1)[0]))
+        payload, decompress = signed_payload(payloads, row)
         if not payload or target.scheme != 'https':
             continue
         old = saved.get((row['recipe'], row['url']))
@@ -211,10 +255,10 @@ def signatures(inputs, grouped, hosts, cache, saved):
             old = None
         if not old and target.netloc not in hosts:
             continue
-        jobs.append((row, target, payload, old))
+        jobs.append((row, target, payload, decompress, old))
 
     def collect(job):
-        row, target, payload, old = job
+        row, target, payload, decompress, old = job
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             try:
                 sig = Path(tmp) / 'signature'
@@ -225,12 +269,13 @@ def signatures(inputs, grouped, hosts, cache, saved):
                 else:
                     fetch_file(target, hosts, sig)
                 recipe = cache / grouped[row['recipe']]['file']
-                key = verify_signature(sig, payload, recipe, row['keys'])
+                key = verify_signature(sig, payload, recipe, row['keys'], decompress)
                 digest = sha(sig)
                 dest = cache / 'objects' / digest
                 sig.replace(dest)
                 row.update(status='signature', signer=key, file='objects/' + digest,
-                           sha256=digest, bytes=dest.stat().st_size)
+                           sha256=digest, bytes=dest.stat().st_size, payload=payload.name,
+                           decompress=decompress)
             except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
                 row.update(error=str(e) if isinstance(e, ValueError) else 'signature retrieval or verification failed')
 
@@ -295,8 +340,9 @@ def main():
     for row in pending:
         if row['status'] == 'failed':
             row['status'] = 'vcs' if row['url'].startswith('git+') else 'pending'
+    balls = {r['recipe']: r for r in json.loads((cache / 'sourceballs.json').read_text()) if 'file' in r}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for n, _ in enumerate(pool.map(lambda r: retrieve(r, hosts, cache), pending), 1):
+        for n, _ in enumerate(pool.map(lambda r: retrieve(r, hosts, cache, balls.get(r['recipe'])), pending), 1):
             if n % 25 == 0:
                 snapshot = dict(inventory=recipes['inventory'], inputs=inputs, partial=True)
                 temp = cache / 'inputs.tmp'

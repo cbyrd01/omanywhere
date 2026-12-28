@@ -100,14 +100,16 @@ because rerunning the collector replaces the tables.
   contains a checksum-matched local file. `downloaded` means every declared
   SHA-256, SHA-384, SHA-512 or BLAKE2b checksum present matched. A separate
   `signature` record means GnuPG verified the detached signature using a
-  fingerprint listed by the recipe. Check signed Git tags separately.
+  fingerprint listed by the recipe. For signatures over an uncompressed tar
+  stream, the record names the compressed object and the decompressor used.
+  Check signed Git tags separately.
 - Git objects here are snapshots produced by `git archive`. They're useful for
   checking the recipe hash of the source, but a build that invokes Git may also
   need history, tags or submodules. Floating references and unchecked inputs
   remain open. Never substitute the current branch for an unknown revision.
-- `sourceballs.json` lists Arch archives with matching recipe hashes. Check
-  their contents separately. The report counts gaps in the declared inputs
-  conservatively, even if a separate Arch archive may cover some of them.
+- `sourceballs.json` lists Arch archives with matching recipe hashes. The
+  collector can reuse regular files from them after verifying the declared
+  checksums. Review the remaining contents separately, especially Git trees.
 - `possible_extra_downloads` flags a few common commands. Inspect the build
   steps and bundled dependencies individually. For example, Chromium's recipe
   fetches dependencies and a profile outside the primary archive.
