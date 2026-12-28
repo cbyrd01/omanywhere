@@ -8,7 +8,8 @@ Report it privately through GitHub's private vulnerability reporting: the reposi
 ## Scope
 
 - the image (`image/Containerfile` and the `omanywhere` package in `package/omanywhere/`);
-- `bin/omanywhere`;
+- `bin/omanywhere` and release verification in `lib/release.bash`;
+- the release workflow and source packaging in `scripts/release/`;
 - `lib/seccomp.json` and the run flags (`lib/run-flags.bash`);
 - the owner and session scripts (`package/omanywhere/owner`, `package/omanywhere/session`).
 

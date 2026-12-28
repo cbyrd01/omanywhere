@@ -2,7 +2,7 @@
 # omanywhere: run stock Omarchy as a container desktop, reached with gliff over
 # ssh. See docs/usage.md.
 #
-#   omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
+#   omanywhere up NAME [--release VERSION] [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
 #                      [--key FILE | --github USER [--yes]] [--listen ADDR]...
 #                      [--user LOGIN] [--drm-master allow] [--password | --no-password]
 #   omanywhere down NAME [--purge [--yes]]
@@ -14,7 +14,7 @@
 # Its keys and settings, and its password if it has one (up --password), are
 # kept in OMANYWHERE_CONFIG_DIR/NAME
 # (default ~/.config/omanywhere/NAME, mode 0700). OMANYWHERE_IMAGE is the image
-# (default omanywhere:dev, built by make image); it is never pulled.
+# for local builds (default omanywhere:dev). Only releases can be pulled.
 set -euo pipefail
 
 image=${OMANYWHERE_IMAGE:-omanywhere:dev}
@@ -33,10 +33,12 @@ faux=/sys/devices/faux
 # what each is for. Found beside this script, through any symlink to it.
 # shellcheck source=lib/run-flags.bash
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/run-flags.bash"
+# shellcheck source=lib/release.bash
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/release.bash"
 
 usage() {
   cat >&2 <<'EOF'
-usage: omanywhere up NAME [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
+usage: omanywhere up NAME [--release VERSION] [--gpu auto|none|nvidia|dri|dri:/dev/dri/cardN|vkms]
                      [--key FILE | --github USER [--yes]] [--listen ADDR]... [--user LOGIN]
                      [--drm-master allow] [--password | --no-password] [--data DIR]
        omanywhere down NAME [--purge [--yes]]
@@ -124,6 +126,7 @@ listens() {
 
 load_settings() {
   local key value
+  release='' digest=''
   [[ -f $settings ]] || return 1
   while IFS='=' read -r key value; do
     case $key in
@@ -138,13 +141,19 @@ load_settings() {
         ;;
       # An older omanywhere's --sudo, gone: a password now decides (up says so).
       sudo) [[ $value != nopasswd ]] || old_sudo=1 ;;
+      release) valid_release "$value" || die "invalid release in $settings"; release=$value ;;
+      digest) valid_digest "$value" || die "invalid digest in $settings"; digest=$value ;;
       # Other keys are ignored.
     esac
   done <"$settings"
+  [[ -z $release$digest || ( -n $release && -n $digest ) ]] || die "incomplete release in $settings"
 }
 
 save_settings() {
   printf '%s\n' "listen=$listen" "port=$port" "gpu=$gpu" "drm_master=$drm_master" "user=$user" >"$settings.new"
+  if [[ -n $release ]]; then
+    printf '%s\n' "release=$release" "digest=$digest" >>"$settings.new"
+  fi
   mv "$settings.new" "$settings"
 }
 
@@ -553,11 +562,17 @@ endpoint() {
 # --- Commands.
 
 cmd_up() {
-  local keyfile='' github='' yes='' opt_gpu='' opt_listen='' opt_user='' opt_master='' opt_password='' opt_data='' data='' state keys password='' remake='' missing=()
+  local opt_release='' keyfile='' github='' yes='' opt_gpu='' opt_listen='' opt_user='' opt_master='' opt_password='' opt_data='' data='' state keys password='' remake='' missing=()
   set_name "${1:-}"
   shift
   while (($#)); do
     case $1 in
+      --release)
+        valid_release "${2:-}" || die "--release takes a version such as v4.6.3-r2"
+        [[ -z $opt_release ]] || die "pass --release once"
+        [[ -z ${OMANYWHERE_IMAGE:-} ]] || die "choose either --release or OMANYWHERE_IMAGE"
+        opt_release=$2
+        ;;
       --gpu)
         check gpu "${2:-}" --gpu
         opt_gpu=$2
@@ -610,9 +625,10 @@ cmd_up() {
   [[ -z $opt_listen ]] || check listen "$opt_listen" --listen
   [[ -z $keyfile || -z $github ]] || die "--key and --github both give the keys: pass one"
   [[ -z $yes || -n $github ]] || die "--yes confirms --github's keys: pass it with --github"
-  docker image inspect "$image" >/dev/null 2>&1 || die "image $image not found: build it with make image"
-
   state=$(container_state)
+  load_settings || true
+  [[ $state == absent || -z $opt_release || $opt_release == "$release" ]] ||
+    die "$container exists. To change releases, back up your data and run omanywhere down $name first"
   [[ $state == absent || -z $opt_gpu$opt_listen$opt_user$opt_master$opt_password$opt_data ]] ||
     say "ignoring --gpu, --listen, --user, --drm-master, --password, --no-password and --data: $container exists, and they apply when it's made (omanywhere down $name, then up)"
   if [[ $state == running ]]; then
@@ -626,7 +642,6 @@ cmd_up() {
   fi
 
   # Everything is checked before anything is made: the device, then the keys.
-  load_settings || true
   [[ $state == absent || $gpu != vkms ]] || remake_if_card_moved
   if [[ $state == absent ]]; then
     gpu=${opt_gpu:-${gpu:-auto}}
@@ -636,6 +651,7 @@ cmd_up() {
     data=$opt_data
     gpu_args "$gpu"
     check_volumes
+    [[ -n $remake ]] || select_image "$opt_release"
     if [[ -e $config/password && $opt_password != no ]]; then
       has_password || die "$config/password is blank: write a password in it, or delete it, or pass --no-password"
       [[ $(<"$config/password") != *$'\n'* ]] ||
@@ -818,7 +834,14 @@ print_status() {
   state=$(container_state)
   printf '%-10s %s\n' container "$state"
   load_settings || true
+  if [[ -n $release ]]; then
+    printf '%-10s %s\n' release "$release" digest "$digest"
+  fi
   if [[ $state == running ]]; then
+    local installed
+    if installed=$(cexec pacman -Q omarchy 2>/dev/null); then
+      printf '%-10s %s\n' omarchy "${installed#omarchy }"
+    fi
     [[ -n $system ]] || system=$(cexec systemctl is-system-running 2>/dev/null) || true
     printf '%-10s %s\n' systemd "${system:-unknown}" owner "$(owner_line)" desktop "$(desktop_line)"
     local health

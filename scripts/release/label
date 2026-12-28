@@ -1,0 +1,33 @@
+#!/bin/bash
+# Add release metadata to a freshly verified stock build. Never push or pull.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+# shellcheck source=lib/release.bash
+source lib/release.bash
+tag=${1:?usage: IMAGE=omanywhere:review-... scripts/release/label VERSION}
+valid_release "$tag" || exit 1
+[[ ${IMAGE:?} =~ ^omanywhere:[a-zA-Z0-9_.-]+$ && -z $(git status --porcelain) ]] || {
+  echo "Use a clean checkout and a local omanywhere: tag" >&2
+  exit 1
+}
+original=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+versions=$(docker run --rm --no-healthcheck --network none --pull never --entrypoint sh "$original" \
+  -ec 'test ! -e /usr/share/omanywhere/patches && pacman -Q omarchy gliff hyprland')
+omarchy=$(awk '$1 == "omarchy" {print $2}' <<<"$versions")
+[[ v${omarchy%-*} == "${tag%-r*}" ]] || exit 1
+project=https://github.com/cbyrd01/omanywhere
+args=()
+while read -r pkg version; do args+=(--label "io.omanywhere.$pkg=$version"); done <<<"$versions"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/id"; rmdir "$tmp"' EXIT
+docker build --network none --provenance=false --load --iidfile "$tmp/id" \
+  --label "org.opencontainers.image.source=$project" \
+  --label "org.opencontainers.image.documentation=$project/releases/download/$tag/SOURCES.md" \
+  --label "org.opencontainers.image.version=$tag" \
+  --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+  --label "io.omanywhere.sources=ghcr.io/cbyrd01/omanywhere:$tag-source" \
+  "${args[@]}" - <<<"FROM $IMAGE" >&2
+result=$(docker image inspect --format '{{.Id}}' "$(<"$tmp/id")")
+layers() { docker image inspect --format '{{json .RootFS.Layers}}' "$1"; }
+[[ $(layers "$original") == "$(layers "$result")" ]] || exit 1
+echo "$result"

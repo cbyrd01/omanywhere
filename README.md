@@ -10,7 +10,7 @@ or even a GPU. The image uses Omarchy's packages with a few [changes to the defa
 
 ## Quick start
 
-Omanywhere is experimental (version 0). There's no prebuilt image yet. The build needs
+Omanywhere is experimental (version 0). The current releases are source only. The build needs
 about 30 GB of free disk space. The finished image is about 12 GB.
 
 If you're logged in to a Linux desktop with a [supported GPU](docs/usage.md#cpu-and-gpu-hosts),
@@ -95,7 +95,7 @@ online. The theme asks lazy.nvim to install the plugin.
 
 ## Versions and updates
 
-[Releases](https://github.com/cbyrd01/omanywhere/releases) are source only. In
+The [release tags](https://github.com/cbyrd01/omanywhere/releases) track Omarchy. In
 `v4.6.3-r1`, `4.6.3` is the Omarchy version we tested and `r1` is the Omanywhere revision.
 A fresh build installs what Omarchy's stable channel ships on the day you build it.
 Docker can reuse older packages from its cache. To build from the current channel and
@@ -106,6 +106,7 @@ make image FRESH=1
 docker run --rm --entrypoint pacman omanywhere:dev -Q omarchy
 ```
 
+For releases with a desktop image, see [Using a published image](docs/usage.md#using-a-published-image).
 To move an existing desktop to the new image, [recreate the container](#stop-or-recreate-a-desktop).
 
 ## Stop or recreate a desktop

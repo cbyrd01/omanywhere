@@ -205,3 +205,5 @@ Before distribution, reconcile all missing inputs, check redistribution rights
 and notices, and test extraction and representative offline builds. A successful
 collection is only evidence for this review. The output isn't a public source
 bundle or a release approval.
+
+After review, follow [Preparing a desktop release](releasing.md) to package and verify the files locally.

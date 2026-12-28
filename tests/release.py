@@ -11,6 +11,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'release'))
+import bundle
+import candidate
+import publish
+import source_image
 import inputs
 import inventory
 import payload
@@ -31,6 +35,87 @@ SRCINFO = f"""pkgbase = libexample
     source_aarch64 = ignored
 pkgname = example
 """
+
+
+class ReleaseTests(unittest.TestCase):
+    tag = 'v4.6.3-r2'
+
+    def test_package_version(self):
+        bundle.check_version(self.tag, '4.6.3-1')
+        for bad in ['latest', 'v4.6.4-r2', 'v4.6.3-r0', 'v4.6.3-r2-source', 'v4.6.3-r2\n']:
+            with self.assertRaises(ValueError):
+                bundle.check_version(bad, '4.6.3-1')
+        with self.assertRaises(ValueError):
+            bundle.check_version(self.tag, '1:4.6.3-1')
+
+    def test_source_export(self):
+        names = source_image.INDEX + ['part-000/source/demo']
+        data = ''.join(f'{CHECK}  {n}\n' for n in names).encode()
+        digest = hashlib.sha256(data).hexdigest()
+
+        def exported(files):
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream, mode='w') as archive:
+                for path, body in [('SHA256SUMS', data), *files]:
+                    info = tarfile.TarInfo('./' + path)
+                    info.size = len(body)
+                    archive.addfile(info, io.BytesIO(body))
+            stream.seek(0)
+            return stream
+
+        files = [(n, b'payload') for n in names]
+        source_image.verify_export(exported(files), digest)
+        for bad in [files[:-1], files + [files[0]], files + [('private-review.json', data)],
+                    files[1:] + [(names[0], b'wrong')]]:
+            with self.assertRaises(ValueError):
+                source_image.verify_export(exported(bad), digest)
+        with self.assertRaises(ValueError):
+            source_image.verify_export(exported(files), 'a' * 64)
+
+    def test_changed_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(candidate, 'checkout', return_value='head'):
+            root = Path(tmp)
+            for name in candidate.FILES:
+                (root / name).write_bytes(b'payload')
+            record = root / 'candidate.json'
+            record.write_text(json.dumps(dict(tag=self.tag, revision='head',
+                                              files=dict.fromkeys(candidate.FILES, CHECK))))
+            (root / 'image.digest').write_text('changed')
+            with self.assertRaisesRegex(ValueError, 'files changed'):
+                candidate.verify(root, self.tag, 'head', inventory.sha(record))
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                candidate.verify(root, self.tag, 'head', CHECK)
+
+    def test_refuse_registry_drift(self):
+        with patch('publish.subprocess.run') as run:
+            run.return_value = subprocess.CompletedProcess([], 0, b'payload')
+            self.assertTrue(publish.check_tag('repo:tag', 'sha256:' + CHECK))
+            with self.assertRaises(ValueError):
+                publish.check_tag('repo:tag', 'sha256:' + '0' * 64)
+            run.return_value = subprocess.CompletedProcess([], 1, b'', b'access denied')
+            with self.assertRaises(RuntimeError):
+                publish.check_tag('repo:tag', CHECK)
+
+    def test_source_first(self):
+        data = dict(tag=self.tag, revision='head', image='desktop', source='sources')
+        events = []
+        with (patch('publish.subprocess.check_output', return_value=b'[]'),
+              patch('publish.check_tag'), patch('publish.read', return_value={'manifest': CHECK}),
+              patch('publish.upload', side_effect=lambda tag, digest, env: events.append(digest)),
+              patch('publish.verify_image', side_effect=ValueError) as verify,
+              patch('publish.subprocess.run') as run):
+            with self.assertRaises(ValueError):
+                publish.publish(Path('.'), data, {})
+            self.assertEqual(events, ['sources'])
+            run.assert_not_called()
+            events.clear()
+            verify.side_effect = lambda *args: events.append('verified')
+            publish.publish(Path('.'), data, {})
+            self.assertEqual(events, ['sources', 'verified', 'desktop'])
+            args = run.call_args.args[0]
+            self.assertEqual(args[:3], ['gh', 'release', 'create'])
+            self.assertNotIn(Path('private-review.json'), args)
+            self.assertIn(Path('SOURCES.md'), args)
 
 
 class CaptureTests(unittest.TestCase):

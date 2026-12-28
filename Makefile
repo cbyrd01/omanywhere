@@ -15,7 +15,7 @@ tools:
 
 # Every tracked file whose first line is a sh, bash, dash or ksh shebang.
 shellcheck: tools
-	$(TOOLS) sh -c "git ls-files -z | xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k)?sh([ \t]|\$$)/ { print FILENAME } { nextfile }' | xargs -r shellcheck"
+	$(TOOLS) sh -c "git ls-files -z | xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k)?sh([ \t]|\$$)/ { print FILENAME } { nextfile }' | xargs -r shellcheck lib/release.bash lib/run-flags.bash"
 
 secrets-staged: GITLEAKS_ARGS = --staged
 secrets secrets-staged: tools
@@ -50,6 +50,7 @@ test: test-session-logic test-boot test-owner test-cli test-release
 
 # Test inventory matching and source checks offline, with the desktop's Python.
 test-release: image
+	tests/release-cli.sh
 	docker run --rm --pull never --network none --read-only --tmpfs /tmp \
 		-v "$(CURDIR)/scripts/release:/repo/scripts/release:ro" \
 		-v "$(CURDIR)/tests/release.py:/repo/tests/release.py:ro" \

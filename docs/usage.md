@@ -56,7 +56,8 @@ If Docker can't remove a volume, such as one another container uses, `down --pur
 what it can, names that volume, and keeps the config directory, which holds its password, if it
 has one. The files of volumes made with `--data` stay in their directory either way.
 
-`OMANYWHERE_IMAGE` picks the image. The default is `omanywhere:dev`. `up` never pulls an image.
+Local builds default to `omanywhere:dev`. To choose another local image, set
+`OMANYWHERE_IMAGE`. The launcher never pulls a local build.
 `make image PATCHES=1` builds `omanywhere:dev-patched`, with the upstream fixes Omarchy hasn't
 released yet ([patches/README.md](../patches/README.md)). A desktop made from it has a
 `patches` line in `status` naming them.
@@ -68,6 +69,29 @@ A container that exists keeps the image it was made from, because `up` only star
 one exception keeps the image too: a `--gpu vkms` container whose card has a new number is
 made again from the same image (see [Setting up a host](#setting-up-a-host)).
 
+### Using a published image
+
+Only use `--release` for a [release](https://github.com/cbyrd01/omanywhere/releases)
+that lists a desktop image and an `image.digest` download. Source-only releases
+require `make image`. Use the launcher from the matching Git tag or extract
+the release's `omanywhere.tar.gz` and keep its directories together.
+
+On a Linux x86-64 host with Docker 29+, curl and Cosign 3, run
+`bin/omanywhere up desk --release VERSION` with the full tag from the release.
+The same SSH key and GPU options apply. The launcher checks the signature
+against this project's release workflow and the requested version before pulling
+by digest. If verification fails, stop and check the version and your connection.
+
+`status desk` shows the saved version and digest even when the desktop is stopped.
+While it's running, the `omarchy` line shows the installed version, including
+any upgrades. Starting the same desktop works offline. After `down`, `up` reuses
+the saved digest and verifies it again if the image needs downloading.
+
+Back up your home and any changes outside it before switching versions.
+Run `bin/omanywhere down desk` without `--purge`, then run `up` with the new
+or previous version. To switch back to a local build, use
+`OMANYWHERE_IMAGE=omanywhere:dev bin/omanywhere up desk`.
+
 ### `up` options
 
 These options apply when the container is made. `up` saves them in the config directory, so a
@@ -76,6 +100,7 @@ container, run `down NAME` and then `up NAME --option`.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `--release VERSION` | | Verify and use a published desktop. Conflicts with `OMANYWHERE_IMAGE`. |
 | `--gpu auto\|none\|nvidia\|dri\|dri:/dev/dri/cardN\|vkms` | `auto` | The DRM card the desktop runs on (see [CPU and GPU hosts](#cpu-and-gpu-hosts)). |
 | `--key FILE` | your ssh agent's keys | The public keys that may log in. `up` copies them to the config directory. With no key and no `--password`, `up` refuses. |
 | `--github USER` | | Instead of `--key`: the public keys GitHub publishes for USER at `https://github.com/USER.keys`. Whoever holds that account can log in, so `up` shows the keys' fingerprints and asks first. Without a terminal, add `--yes`. |
@@ -200,7 +225,7 @@ Every container gets these flags, from `lib/run-flags.bash`. The tests use the s
 
 - `--name omanywhere-NAME`, and `--hostname NAME`, so the shell prompt and the console show
   the name;
-- `--pull never`, because the image is local (`make image`) and is never pulled;
+- `--pull never`, because the launcher has already selected a local build or verified and fetched the release;
 - the two volumes, the keys file and, with a password, the password file (both read-only), and
   the device;
 - `-e OMANYWHERE_DRM_MASTER=allow`, with `--drm-master allow`;

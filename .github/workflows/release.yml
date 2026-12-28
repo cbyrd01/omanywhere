@@ -1,0 +1,48 @@
+name: Publish reviewed desktop
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exact version, for example v4.6.3-r2'
+        required: true
+        type: string
+      checksum:
+        description: 'Reviewed SHA-256 of candidate.json'
+        required: true
+        type: string
+      approved:
+        description: 'I reviewed the tests, distribution rights, sources and notices and authorize publication'
+        type: boolean
+        default: false
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: publish-omanywhere
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'cbyrd01/omanywhere' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'cbyrd01' && inputs.approved
+    environment: release
+    runs-on: [self-hosted, linux, x64, omanywhere-release]
+    timeout-minutes: 150
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify candidate, publish sources, then release the desktop
+        env:
+          RELEASE_ROOT: ${{ vars.RELEASE_ROOT }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          REVIEWED_SHA256: ${{ inputs.checksum }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release/publish.py
