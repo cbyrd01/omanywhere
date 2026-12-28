@@ -24,6 +24,7 @@ import report
 import recover
 import reuse
 import stable
+import hosted
 
 CHECK = hashlib.sha256(b'payload').hexdigest()
 BASE = dict(base='libexample', version='1:2-3')
@@ -38,6 +39,44 @@ SRCINFO = f"""pkgbase = libexample
     source_aarch64 = ignored
 pkgname = example
 """
+
+
+class HostedTests(unittest.TestCase):
+    def test_manifest_from_docker_save(self):
+        digest = 'sha256:' + CHECK
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image, manifest = root / 'desktop.tar', root / 'manifest'
+            with tarfile.open(image, 'w') as saved:
+                entry = tarfile.TarInfo('blobs/sha256/' + CHECK)
+                entry.size = len(b'payload')
+                saved.addfile(entry, io.BytesIO(b'payload'))
+            hosted.extract_manifest(image, digest, manifest)
+            with patch('hosted.subprocess.run') as run:
+                hosted.check_manifest(manifest, digest, 'revision')
+                args = run.call_args.args[0]
+                self.assertIn('--deny-self-hosted-runners', args)
+                self.assertIn('cbyrd01/omanywhere/.github/workflows/candidate.yml', args)
+                self.assertIn('refs/heads/main', args)
+                self.assertIn('revision', args)
+                manifest.write_bytes(b'wrong')
+                with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                    hosted.check_manifest(manifest, digest, 'revision')
+                run.assert_called_once()
+                with self.assertRaises(ValueError):
+                    hosted.extract_manifest(image, '../etc/passwd', manifest)
+
+    def test_receive_rejects_wrong_run_before_loading_anything(self):
+        info = dict(head_sha='revision', head_branch='main', path=hosted.WORKFLOW,
+                    conclusion='success', event='workflow_dispatch')
+        with tempfile.TemporaryDirectory() as tmp, patch('hosted.checkout', return_value='revision'), \
+                patch('hosted.subprocess.check_output') as api, patch('hosted.subprocess.run') as run:
+            for key, value in [('head_sha', 'older'), ('conclusion', 'failure'), ('head_branch', 'test'),
+                               ('path', 'other.yml'), ('event', 'pull_request')]:
+                api.return_value = json.dumps({**info, key: value})
+                with self.assertRaises(ValueError):
+                    hosted.receive('100', Path(tmp) / 'new', 'v4.6.3-r2')
+            run.assert_not_called()
 
 
 class MaintenanceTests(unittest.TestCase):

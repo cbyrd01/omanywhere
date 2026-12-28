@@ -1,0 +1,49 @@
+#!/bin/bash
+# Build a private handoff on a GitHub-hosted runner. No registry credentials.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+# shellcheck source=lib/release.bash
+source lib/release.bash
+valid_release "$default_release"
+[[ -z $(git status --porcelain) && $(git rev-parse HEAD) == "${GITHUB_SHA:?}" ]]
+if git show-ref --verify --quiet "refs/tags/$default_release"; then
+  echo "$default_release already exists" >&2
+  exit 1
+fi
+work=${RUNNER_TEMP:?}/handoff
+mkdir -m 700 "$work"
+export GNUPGHOME=$work/gnupg
+mkdir -m 700 "$GNUPGHOME"
+printf '%s\n' "${BUILD_RECIPIENT:?set the public build recipient}" > "$work/recipient.asc"
+gpg --batch --with-fingerprint --show-keys "$work/recipient.asc"
+# Catch an expired or unusable encryption key before starting the build.
+encrypt() {
+  gpg --batch --no-options --compress-algo none --recipient-file "$work/recipient.asc" \
+    --output "$1" --encrypt
+}
+echo check | encrypt "$work/check.gpg"
+unset PATCHES OMANYWHERE_IMAGE
+export IMAGE="omanywhere:review-$GITHUB_SHA"
+make image FRESH=1 PATCHES=
+digest=$(scripts/release/label "$default_release")
+valid_digest "$digest"
+[[ $(docker image inspect --format '{{.Descriptor.digest}}' "$digest") == "$digest" ]]
+make -o image test IMAGE="$digest" PATCHES=
+[[ -z $(git status --porcelain) && $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+docker save "$digest" | encrypt "$work/desktop.tar.gpg"
+printf '%s\n' "$digest" > "$work/image.digest"
+(
+  cd "$work"
+  sha256sum desktop.tar.gpg
+  printf '%s  ghcr.io/cbyrd01/omanywhere\n' "${digest#sha256:}"
+) > "$work/checksums.txt"
+echo "digest=$digest" >> "$GITHUB_OUTPUT"
+echo "version=$default_release" >> "$GITHUB_OUTPUT"
+{
+  echo "### Omanywhere $default_release"
+  echo "Built and tested commit \`$GITHUB_SHA\` on a GitHub-hosted runner."
+  echo
+  echo "Desktop manifest \`$digest\`"
+  echo
+  echo "The encrypted handoff expires after three days. Publication requires separate approval."
+} >> "$GITHUB_STEP_SUMMARY"

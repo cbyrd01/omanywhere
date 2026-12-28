@@ -11,7 +11,7 @@ from bundle import HASH, TAG, check_version, read, sha
 from source_image import PROJECT, REPO, docker, manifest, verify_image
 
 ASSETS = ('image.digest', 'omanywhere.tar.gz', 'run', 'packages.tsv', 'SOURCES.md', 'SHA256SUMS')
-FILES = (*ASSETS, 'release.md', 'private-review.json', 'tests.json')
+FILES = (*ASSETS, 'release.md', 'private-review.json', 'tests.json', 'desktop.manifest', 'build-run.txt')
 
 
 def checkout():
@@ -52,6 +52,8 @@ def validate(root, tag, revision, source):
     check_image(source, tag + '-source', revision)
     if (root / 'image.digest').read_text() != review['image'] + '\n':
         raise ValueError('incorrect desktop digest')
+    if 'sha256:' + sha(root / 'desktop.manifest') != review['image']:
+        raise ValueError('wrong hosted manifest')
     return packages
 
 
@@ -98,6 +100,9 @@ def prepare(root):
         raise ValueError('test results do not match the image and checkout')
     package_launcher(root, revision, tag)
     url = f'{PROJECT}/releases/download/{tag}'
+    run = (root / 'build-run.txt').read_text().strip()
+    if not re.fullmatch(re.escape(PROJECT) + r'/actions/runs/[1-9][0-9]*', run):
+        raise ValueError('invalid build URL')
     (root / 'SOURCES.md').write_text(f"""# Omanywhere {tag} sources and notices
 
 [Installed packages]({url}/packages.tsv) · [Build instructions]({PROJECT}/tree/{revision}#build-from-source)
@@ -143,6 +148,8 @@ Then run `gliff --headless omanywhere-desk` or connect with Glifftop.
 SSH listens on localhost. The default account has passwordless sudo.
 
 [Host setup and CPU-only desktops]({PROJECT}/blob/{revision}/docs/usage.md) · [Security]({PROJECT}/blob/{revision}/SECURITY.md) · [Sources and notices]({url}/SOURCES.md)
+
+[GitHub-hosted build and tests]({run}) · [Verify provenance]({PROJECT}/blob/{revision}/SECURITY.md#verify-the-desktop-build)
 
 Desktop `{REPO}:{tag}`
 Digest `{image}`
