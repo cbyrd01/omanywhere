@@ -15,6 +15,7 @@ import inputs
 import inventory
 import recipes
 import report
+import recover
 
 CHECK = hashlib.sha256(b'payload').hexdigest()
 BASE = dict(base='libexample', version='1:2-3')
@@ -75,6 +76,70 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(result['flags'], ['source-review'])
 
 
+class RecoveryTests(unittest.TestCase):
+    def test_local_paths_and_checksum_failures(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'objects').mkdir()
+            with self.assertRaises(ValueError):
+                recover.local(root, '../escape')
+            row = dict(name='src', base='demo', recipe=CHECK, status='pending',
+                       url='https://example.org/src', sums={'sha256': CHECK})
+            item = dict(recipe=CHECK, url=row['url'], file='archive', origin='local')
+            for body, expected in ((b'changed', 'pending'), (b'payload', 'downloaded')):
+                (root / 'archive').write_bytes(body)
+                recover.recover([row], root, {CHECK: dict(file='recipe')}, dict(items=[item]),
+                                inputs.check, inputs.verify_signature)
+                self.assertEqual(row['status'], expected)
+            self.assertEqual((root / row['file']).read_bytes(), b'payload')
+
+    def test_gitlink_must_be_exact_and_literal(self):
+        commit = '1' * 40
+        for mode, path in (('100644 blob', 'src'), ('160000 commit', 'other')):
+            with self.assertRaises(ValueError):
+                recover.gitlink(lambda *args: f'{mode} {commit}\t{path}\0'.encode(), 'HEAD', 'src')
+        line = f'160000 commit {commit}\tsrc\0'.encode()
+        self.assertEqual(recover.gitlink(lambda *args: line, 'HEAD', 'src'), commit)
+        with self.assertRaises(ValueError):
+            recover.gitlink(lambda *args: b'GNULIB_REVISION=main', 'HEAD', 'bootstrap.conf:GNULIB_REVISION')
+
+    def test_reject_unsigned_and_renamed_tags(self):
+        for tag in (b'tag v1\n\nunsigned', b'tag v2\n\n-----BEGIN PGP SIGNATURE-----'):
+            with self.assertRaises(ValueError):
+                recover.verify_tag(lambda *args: tag, 'a' * 40, 'v1', None, {}, None, None, [])
+
+    def test_report_does_not_accept_an_unbound_git_snapshot(self):
+        source = dict(name='lib', status='unverified', sums={}, url='git+https://example.org/lib')
+        row = dict(source, status='git-pinned', recovered=True, commit='a' * 40, parent=CHECK, path='lib')
+        with self.assertRaises(ValueError):
+            report.check_rows([source], [row])
+        parent = dict(name='app', status='vcs', sums={'sha256': CHECK}, url=source['url']+'#tag=v1')
+        report.check_rows([source, parent], [row, dict(parent, status='downloaded', sha256=CHECK)])
+
+    def test_exact_commit_must_match_the_recipe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            repo = root / 'src'
+            subprocess.run(['git', 'init', '-q', repo], check=True)
+            (repo / 'file').write_bytes(b'payload')
+            subprocess.run(['git', '-C', repo, 'add', '.'], check=True)
+            subprocess.run(['git', '-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+                            'commit', '-qm', 'fixture'], check=True)
+            oid = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD']).decode().strip()
+            item = dict(oid=oid, repo='src/.git')
+            for rev in (oid, '0' * 40):
+                row = dict(url='git+https://example.org/src#commit=' + rev, sums={})
+                with tempfile.TemporaryDirectory() as work:
+                    if rev != oid:
+                        with self.assertRaises(ValueError):
+                            recover.source_git(row, item, None, root, Path(work), {}, None)
+                    else:
+                        evidence = recover.source_git(row, item, None, root, Path(work), {}, None)
+                        self.assertEqual(evidence['commit'], oid)
+                        with tarfile.open(Path(work) / 'data') as archive:
+                            self.assertEqual(archive.extractfile('file').read(), b'payload')
+
+
 class SourceTests(unittest.TestCase):
     def test_signature_selects_tar_stream_within_the_same_recipe(self):
         row = dict(recipe='one', name='demo.tar.sign')
@@ -127,15 +192,20 @@ class SourceTests(unittest.TestCase):
             root = Path(temp)
             (root / 'objects').mkdir()
             row = dict(url='https://example.org/input', sums={'sha256': CHECK}, status='pending')
-            with patch('inputs.fetch_file', side_effect=lambda u, h, p: p.write_bytes(b'wrong')):
+
+            def download(url, hosts, path):
+                path.write_bytes(b'payload' if row.get('error') else b'wrong')
+                return 'https://example.org/path?token=private'
+
+            with patch('inputs.fetch_file', side_effect=download):
                 inputs.retrieve(row, {'example.org'}, root)
-            self.assertEqual(row['status'], 'failed')
-            self.assertFalse(list((root / 'objects').iterdir()))
-            with patch('inputs.fetch_file', side_effect=lambda u, h, p: p.write_bytes(b'payload')):
+                self.assertEqual(row['status'], 'failed')
+                self.assertFalse(list((root / 'objects').iterdir()))
                 row['status'] = 'pending'
                 inputs.retrieve(row, {'example.org'}, root)
             self.assertEqual(row['sha256'], CHECK)
             self.assertNotIn('error', row)
+            self.assertEqual(row['mirror'], 'https://example.org/path')
             self.assertEqual((root / row['file']).read_bytes(), b'payload')
 
     def test_unreviewed_redirect(self):

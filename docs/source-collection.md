@@ -85,6 +85,61 @@ Run one collector at a time per directory. Repeat with the same directory to
 reuse previously checked files. Keep the entire directory private. It includes
 the packaging mirror and may include material that cannot be redistributed.
 
+## Recover a missing input
+
+Keep the original recipe and checksums. A mirror can supply a missing file,
+and a Git submodule can have an exact revision even when its source URL has
+none. Check the parent repository and the build instructions for the path
+that the package actually uses.
+
+Put the reviewed files and bare Git repositories under the private work
+directory. Use repositories you fetched yourself. Make a `supplements.json`
+there with the `inventory` value from `inputs.json` and an `items` array.
+For each item, copy `recipe` and `url` from the input row and record where
+you got the material in `origin`. Use paths relative to the work directory.
+
+| Material | Additional fields | Check |
+|---|---|---|
+| Archive or patch | `file` | All supported recipe checksums must match. |
+| Detached signature | `signature` | GnuPG must verify the matching downloaded file with a declared key. |
+| Git commit or tag | `repo`, `oid` | Use the full object ID. For an annotated tag, use the tag object itself. |
+| Git submodule | `repo`, `oid`, `parent`, `parent_repo`, `path` | The parent archive must reproduce the checked download and its tree must name this exact commit at the given path. |
+
+`parent` is the parent input's `name` in the same recipe. `parent_repo` is
+the local bare repository containing that commit. Use a literal submodule
+path. For gnulib pinned in GNU bootstrap configuration, use the special path
+`bootstrap.conf:GNULIB_REVISION`. The collector reads the assignment as text.
+
+For example, this is the shape of an item for a submodule.
+
+```json
+{
+  "recipe": "<PKGBUILD SHA-256>",
+  "url": "git+https://example.org/library.git",
+  "origin": "https://example.org/library.git",
+  "repo": "repos/library.git",
+  "oid": "<full submodule commit>",
+  "parent": "app.git",
+  "parent_repo": "repos/app.git",
+  "path": "vendor/library"
+}
+```
+
+If a recipe's key file lacks a signing subkey, supply updated public key
+files in a `certificates` array on that signature or signed tag. The
+recipe's list of acceptable fingerprints still applies.
+
+```sh
+scripts/release/collect "$work" --supplements supplements.json
+```
+
+Pass the file every time you resume. The collector rechecks the material
+and records the manifest hash in `inputs.json`. A `git-pinned` row records
+a commit from the recipe, a verified signed tag, or a revision from a
+checksum-matched parent. A `downloaded` row with `recovered` set also passed
+the recipe checksums. Keep replacement archives with different checksums
+separate for manual review, even when they contain the same source files.
+
 ## Review the results
 
 Start with `review.tsv`. It groups packages, licenses and missing inputs by
@@ -102,7 +157,7 @@ because rerunning the collector replaces the tables.
   `signature` record means GnuPG verified the detached signature using a
   fingerprint listed by the recipe. For signatures over an uncompressed tar
   stream, the record names the compressed object and the decompressor used.
-  Check signed Git tags separately.
+  Check signed Git tags separately unless the row records a verified signer.
 - Git objects here are snapshots produced by `git archive`. They're useful for
   checking the recipe hash of the source, but a build that invokes Git may also
   need history, tags or submodules. Floating references and unchecked inputs

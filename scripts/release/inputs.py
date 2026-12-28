@@ -14,6 +14,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from inventory import sha
+from recover import recover
 from recipes import verified_inventory
 
 
@@ -47,7 +48,8 @@ def parse(info, recipe):
                 url = source
                 name = urlsplit(source).path.split('/')[-1]
             row = dict(name=name, url=url, sums=sums)
-            if not sums and name.endswith(('.asc', '.sig', '.sign')):
+            if (not sums and name.endswith(('.asc', '.sig', '.sign'))) or (
+                    url.startswith('git+') and '?signed' in url):
                 row['keys'] = fields['validpgpkeys']
             yield row
 
@@ -179,7 +181,7 @@ def retrieve(row, hosts, cache, ball=None):
         else:
             final = fetch_file(url, hosts, temp)
             if final != row['url']:
-                row['mirror'] = final
+                row['mirror'] = final.split('?', 1)[0]
         with temp.open('rb') as data:
             check(data, row['sums'])
         digest = sha(temp)
@@ -197,7 +199,7 @@ def retrieve(row, hosts, cache, ball=None):
         temp.unlink(missing_ok=True)
 
 
-def verify_signature(signature, payload, recipe, keys, decompress=None):
+def verify_signature(signature, payload, recipe, keys, decompress=None, certificates=()):
     # Only accept a signing key whose full fingerprint appears in validpgpkeys.
     with tempfile.TemporaryDirectory() as home, tarfile.open(recipe) as archive:
         cmd = ['gpg', '--no-options', '--homedir', home, '--batch', '--no-auto-key-retrieve']
@@ -205,6 +207,10 @@ def verify_signature(signature, payload, recipe, keys, decompress=None):
             if member.isfile() and '/keys/pgp/' in member.name and member.name.endswith('.asc'):
                 subprocess.run([*cmd, '--import'], input=archive.extractfile(member).read(),
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
+        for cert in certificates:
+            subprocess.run([*cmd, '--import'], input=cert.read_bytes(), check=True,
+                           stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
+
         def verify(path, stdin=None):
             return subprocess.run([*cmd, '--status-fd=1', '--verify', signature, path],
                                   stdin=stdin, check=True, timeout=180,
@@ -287,6 +293,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('cache', type=Path)
+    parser.add_argument('--supplements', type=Path, help='local, reviewed sources for unresolved inputs')
     parser.add_argument('--hosts', type=Path, help='one reviewed HTTPS host per line, including redirect hosts')
     parser.add_argument('--review-only', action='store_true',
                         help='include source-review recipes along with any explicit --base')
@@ -301,13 +308,16 @@ def main():
     expected = {r['recipe'] for r in report['packages'] if r['repo'] != 'local'}
     if set(grouped) != expected:
         raise ValueError('incomplete recipe index')
+    manifest = json.loads(args.supplements.read_text()) if args.supplements else None
+    if manifest is not None and manifest['inventory'] != recipes['inventory']:
+        raise ValueError('supplements are for a different capture')
     hosts = set(args.hosts.read_text().split()) if args.hosts else set()
     (cache / 'objects').mkdir(exist_ok=True)
     previous = cache / 'inputs.json'
     saved = {}
     if previous.exists():
         for old in json.loads(previous.read_text())['inputs']:
-            if old['status'] in ('downloaded', 'signature', 'failed'):
+            if not old.get('recovered') and old['status'] in ('downloaded', 'signature', 'failed'):
                 saved[old['recipe'], old['url']] = old
     inputs = []
     for recipe in grouped.values():
@@ -323,7 +333,7 @@ def main():
                 path = cache / 'objects' / digest
                 if path.exists() and sha(path) == digest:
                     if 'mirror' in old:
-                        row['mirror'] = old['mirror']
+                        row['mirror'] = old['mirror'].split('?', 1)[0]
                     if 'commit' in old:
                         row['commit'] = old['commit']
                     with path.open('rb') as data:
@@ -349,8 +359,12 @@ def main():
                 temp.write_text(json.dumps(snapshot, indent=2) + '\n')
                 temp.replace(previous)
                 print(n, '/', len(pending), 'processed', flush=True)
+    if manifest:
+        recover(inputs, cache, grouped, manifest, check, verify_signature)
     signatures(inputs, grouped, hosts, cache, saved)
     data = dict(inventory=recipes['inventory'], inputs=inputs)
+    if manifest:
+        data['supplements'] = sha(args.supplements)
     with (cache / 'inputs.tsv').open('w') as f:
         columns = 'base status name url file error'.split()
         writer = csv.DictWriter(f, columns, delimiter='\t', extrasaction='ignore')
@@ -359,7 +373,7 @@ def main():
     temp = cache / 'inputs.tmp'
     temp.write_text(json.dumps(data, indent=2) + '\n')
     temp.replace(previous)
-    gaps = sum(r['status'] not in ('downloaded', 'in-recipe', 'signature') for r in inputs)
+    gaps = sum(r['status'] not in ('downloaded', 'in-recipe', 'signature', 'git-pinned') for r in inputs)
     print(f'{len(inputs)} input records, {gaps} unresolved. Manual release review still required.')
     if gaps:
         raise SystemExit(3)

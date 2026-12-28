@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 import csv
 import json
 from pathlib import Path
+import re
 import sys
 import tarfile
 
@@ -22,7 +23,7 @@ def verify_file(cache, item):
 
 
 def classify(row):
-    if row['status'] in ('downloaded', 'in-recipe', 'signature'):
+    if row['status'] in ('downloaded', 'in-recipe', 'signature', 'git-pinned'):
         return 'collected'
     if row.get('name', '').endswith(('.sig', '.sign', '.asc')):
         return 'signature-review'
@@ -32,14 +33,25 @@ def classify(row):
 def check_rows(expected, rows):
     if len(expected) != len(rows):
         raise ValueError('incomplete or duplicate input records')
+    payloads = {r['sha256'] for r in rows if r['status'] == 'downloaded' and r.get('sha256')}
     for source, row in zip(expected, rows):
         if any(row.get(k) != source.get(k) for k in ('name', 'url', 'sums', 'keys')):
             raise ValueError('input differs from recipe')
         status = row['status']
         if status == 'downloaded' and source['status'] in ('pending', 'vcs'):
             continue
-        if status == 'signature' and row.get('signer') in source.get('keys', []):
+        if (status == 'signature' and row.get('payload') in payloads and
+                row.get('signer') in source.get('keys', []) and source['name'].endswith(('.asc', '.sig', '.sign'))):
             continue
+        if status == 'git-pinned' and source['status'] == 'unverified' and source['url'].startswith('git+https://'):
+            if not row.get('recovered') or not re.fullmatch('[0-9a-f]{40}', row.get('commit', '')):
+                raise ValueError('missing Git revision')
+            if row.get('signer') in source.get('keys', []) and '#tag=' in source['url']:
+                continue
+            if '#' not in source['url'] and row.get('parent') in payloads and row.get('path'):
+                continue
+            if row.get('commit') and source['url'].endswith('#commit=' + row['commit']):
+                continue
         if status == 'failed' and source['status'] in ('pending', 'vcs'):
             continue
         if source['status'] != status:
@@ -71,7 +83,7 @@ def report(cache):
     for row in inputs['inputs']:
         if row['recipe'] not in by_hash:
             raise ValueError('unknown input recipe')
-        if row['status'] in ('downloaded', 'signature'):
+        if row['status'] in ('downloaded', 'signature', 'git-pinned'):
             if row['file'] != 'objects/' + row['sha256']:
                 raise ValueError('invalid object path')
             if row['file'] not in checked:
