@@ -33,22 +33,24 @@ if [[ ${1:-} == --assemble ]]; then
   python3 -B scripts/release/candidate.py "$dest" --check "$review"
   exit 0
 fi
-[[ $# == 0 ]] || exit 2
+[[ $# == 2 && $1 == --run && $2 =~ ^[1-9][0-9]*$ ]] || {
+  echo "usage: scripts/release/prepare --run RUN_ID | --assemble" >&2
+  exit 2
+}
 mkdir -p "$root/$tag"
 mkdir "$base"
 echo "Preparing $tag from $rev. Logs and evidence stay in the private preparation directory."
 # Keep package-level findings and test output off the public Actions log.
 exec >"$base/prepare.log" 2>&1
-mkdir "$work"
 unset PATCHES OMANYWHERE_IMAGE
-export IMAGE="omanywhere:review-$rev"
-make image FRESH=1 PATCHES=
-id=$(scripts/release/label "$tag")
-export IMAGE=$id
-printf '%s\n' "$IMAGE" > "$work/image.id"
+python3 -B scripts/release/hosted.py "$2" "$work" "$tag"
+unset GH_TOKEN
+IMAGE=$(cat "$work/image.id")
+export IMAGE
 scripts/release/inventory "$work/capture"
 scripts/release/audit-image "$work"
 python3 -B scripts/release/candidate.py "$dest" --test "$IMAGE"
+cp "$work/desktop.manifest" "$work/build-run.txt" "$dest/"
 if [[ -d $root/previous ]]; then
   python3 -B scripts/release/reuse.py "$root/previous" "$work"
 fi

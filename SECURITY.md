@@ -38,6 +38,23 @@ check the GitHub Actions issuer, this repository's release workflow on
 `main` and the version annotation before pulling by digest. Explicit local
 builds and images selected through `OMANYWHERE_IMAGE` are your responsibility.
 
+## Verify the desktop build
+
+For a published desktop, copy the full `sha256:…` digest and commit from its
+release notes into `digest` and `revision`. Follow the build link there to
+inspect the workflow, base image verification and test logs. To check that
+GitHub Actions built that exact desktop on a GitHub-hosted runner, run
+
+```sh
+gh attestation verify "oci://ghcr.io/cbyrd01/omanywhere@${digest:?}" \
+  --repo cbyrd01/omanywhere \
+  --signer-workflow cbyrd01/omanywhere/.github/workflows/candidate.yml \
+  --deny-self-hosted-runners --source-ref refs/heads/main --source-digest "${revision:?}"
+```
+
+This checks where the desktop was built. The launcher's separate Cosign check
+confirms that the release workflow approved that digest for your version.
+
 ## Scope
 
 - the image (`image/Containerfile` and the `omanywhere` package in `package/omanywhere/`);

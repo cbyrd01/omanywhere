@@ -1,11 +1,16 @@
 name: Prepare private desktop review
 
 on:
-  push:
+  workflow_run:
+    workflows: [Build desktop candidate]
+    types: [completed]
     branches: [main]
-    paths: [lib/release.bash]
   workflow_dispatch:
     inputs:
+      run_id:
+        description: Successful hosted candidate run ID (leave blank for assembly)
+        type: string
+        required: false
       assemble:
         description: Assemble the already tested build after private source review
         type: boolean
@@ -23,12 +28,16 @@ jobs:
       github.repository == 'cbyrd01/omanywhere' &&
       github.ref == 'refs/heads/main' &&
       vars.OMANYWHERE_PREPARE == 'true' &&
-      (github.event_name == 'push' || github.actor == 'cbyrd01')
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha) ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'cbyrd01'))
     environment: preparation
     runs-on: [self-hosted, linux, x64, omanywhere-prepare]
     timeout-minutes: 300
     permissions:
       contents: read
+      actions: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,10 +47,12 @@ jobs:
         env:
           PREPARE_ROOT: ${{ vars.PREPARE_ROOT }}
           ASSEMBLE: ${{ inputs.assemble }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ $ASSEMBLE == true ]]; then
             scripts/release/prepare --assemble
           else
-            scripts/release/prepare
+            scripts/release/prepare --run "$RUN_ID"
           fi
           echo "Check the private logs for this commit. No publication was requested." >> "$GITHUB_STEP_SUMMARY"

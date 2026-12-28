@@ -8,6 +8,7 @@ import tempfile
 
 from bundle import TAG, read
 from candidate import ASSETS, verify
+from hosted import check_manifest
 from source_image import REPO, docker, verify_image
 
 GITHUB = 'cbyrd01/omanywhere'
@@ -80,8 +81,9 @@ def main():
     if not TAG.fullmatch(tag) or not parent.is_absolute():
         raise ValueError('invalid release directory or tag')
     root = parent / tag
-    token = os.environ.pop('GH_TOKEN')
     data = verify(root, tag, os.environ['GITHUB_SHA'], os.environ['REVIEWED_SHA256'])
+    check_manifest(root / 'desktop.manifest', data['image'], data['revision'])
+    token = os.environ.pop('GH_TOKEN')
     with tempfile.TemporaryDirectory() as private, tempfile.TemporaryDirectory() as public:
         os.environ['DOCKER_CONFIG'] = private
         subprocess.run(['docker', 'login', 'ghcr.io', '-u', 'cbyrd01', '--password-stdin'],

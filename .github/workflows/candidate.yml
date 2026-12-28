@@ -1,0 +1,68 @@
+name: Build desktop candidate
+
+on:
+  push:
+    branches: [main]
+    paths: [lib/release.bash]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-desktop-candidate
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'cbyrd01/omanywhere' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.actor == 'cbyrd01')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Make room for the build and encrypted archive
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache
+          df -h /
+      - name: Check the containerd image store
+        run: |
+          if ! docker info --format '{{json .DriverStatus}}' | grep io.containerd.snapshotter; then
+            sudo mkdir -p /etc/docker
+            config=/etc/docker/daemon.json
+            if ! sudo test -f "$config"; then echo '{}' | sudo tee "$config" >/dev/null; fi
+            sudo cat "$config" | jq '.features["containerd-snapshotter"] = true' > "$RUNNER_TEMP/daemon.json"
+            sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$config"
+            sudo systemctl restart docker
+          fi
+          docker info --format '{{json .DriverStatus}}' | grep io.containerd.snapshotter
+      - name: Build, label, test and encrypt the exact desktop
+        id: desktop
+        env:
+          BUILD_RECIPIENT: ${{ vars.OMANYWHERE_BUILD_RECIPIENT }}
+        run: scripts/release/build-hosted
+      - name: Attest the desktop manifest and the encrypted archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/handoff/checksums.txt
+          push-to-registry: false
+          create-storage-record: false
+      - name: Retain only ciphertext and the desktop digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ steps.desktop.outputs.version }}
+          path: |
+            ${{ runner.temp }}/handoff/desktop.tar.gpg
+            ${{ runner.temp }}/handoff/image.digest
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
