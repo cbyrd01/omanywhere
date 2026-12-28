@@ -6,12 +6,12 @@ holds one stock Omarchy desktop for one owner. You reach it with ssh, and you se
 
 ## Quick start
 
-On the host, you need Docker 29 or newer, `make`, and the image. On Arch,
-`sudo bin/omanywhere-host setup` installs what the host needs (see
-[Setting up a host](#setting-up-a-host)).
+Start in a clone or an unpacked download on a Linux x86-64 host with Docker 29
+or newer. For source-only releases, run `make image` first. For a
+[published desktop](#using-a-published-image), install curl and Cosign 3
+and skip the build. See [Setting up a host](#setting-up-a-host) for GPU setup.
 
 ```sh
-make image                     # builds omanywhere:dev
 bin/omanywhere up desk         # the container omanywhere-desk
 bin/omanywhere ssh-config desk >>~/.ssh/config
 gliff --headless omanywhere-desk
@@ -71,21 +71,25 @@ made again from the same image (see [Setting up a host](#setting-up-a-host)).
 
 ### Using a published image
 
-Only use `--release` for a [release](https://github.com/cbyrd01/omanywhere/releases)
-that lists a desktop image and an `image.digest` download. Source-only releases
-require `make image`. Use the launcher from the matching Git tag or extract
-the release's `omanywhere.tar.gz` and keep its directories together.
+Look for a desktop image and an `image.digest` download on the
+[release page](https://github.com/cbyrd01/omanywhere/releases). Keep the
+checkout or the extracted `omanywhere.tar.gz` directories together.
 
-On a Linux x86-64 host with Docker 29+, curl and Cosign 3, run
-`bin/omanywhere up desk --release VERSION` with the full tag from the release.
-The same SSH key and GPU options apply. The launcher checks the signature
-against this project's release workflow and the requested version before pulling
-by digest. If verification fails, stop and check the version and your connection.
+For a new desktop, `bin/omanywhere up desk` uses `omanywhere:dev` if you've
+built it. Otherwise it uses the version shipped with the launcher, even without
+Git metadata. To select a specific release even when you have a local build,
+run `bin/omanywhere up desk --release VERSION` with its full tag.
+
+The launcher downloads the digest with curl and checks the image signature
+with Cosign 3 against this project's release workflow and the requested version
+before pulling by digest. If verification fails, stop and check the version and
+your connection. The same SSH key and GPU options apply to both kinds of image.
 
 `status desk` shows the saved version and digest even when the desktop is stopped.
 While it's running, the `omarchy` line shows the installed version, including
 any upgrades. Starting the same desktop works offline. After `down`, `up` reuses
-the saved digest and verifies it again if the image needs downloading.
+the saved digest even if you've since built `omanywhere:dev` or updated the
+checkout. It verifies the signature again if the image needs downloading.
 
 Back up your home and any changes outside it before switching versions.
 Run `bin/omanywhere down desk` without `--purge`, then run `up` with the new

@@ -10,16 +10,28 @@ or even a GPU. The image uses Omarchy's packages with a few [changes to the defa
 
 ## Quick start
 
-Omanywhere is experimental (version 0). The current releases are source only. The build needs
-about 30 GB of free disk space. The finished image is about 12 GB.
+Omanywhere is experimental (version 0). The finished image is about 12 GB.
 
-If you're logged in to a Linux desktop with a [supported GPU](docs/usage.md#cpu-and-gpu-hosts),
-Docker 29 or newer, Git, `make` and a key in your SSH agent, you can build the image and
-start a desktop in one go.
+On a Linux x86-64 desktop with Docker 29 or newer, a
+[supported GPU](docs/usage.md#cpu-and-gpu-hosts) and a key in your SSH agent,
+you can build and start Omanywhere in one command.
+
+**The current releases are source only.** You'll need Git, `make` and about
+30 GB of free disk space for the build.
 
 ```sh
 git clone https://github.com/cbyrd01/omanywhere.git && cd omanywhere && make image && bin/omanywhere up desk
 ```
+
+If your clone or unpacked download has a [matching prebuilt desktop](docs/usage.md#using-a-published-image),
+skip the build. From the repository directory, run
+
+```sh
+bin/omanywhere up desk
+```
+
+If there's no local `omanywhere:dev`, the launcher uses curl and Cosign 3 to
+verify and pull the matching release.
 
 When the `desktop` line says `running`, [connect with Gliff or Glifftop](#connect).
 If it says `skipped`, see [Troubleshooting](#troubleshooting). By default, the desktop uses
@@ -40,7 +52,7 @@ On Arch Linux, `sudo bin/omanywhere-host setup` can install Docker and `make` an
 the host for your hardware. It asks first. Installing packages runs a full system upgrade.
 See [Setting up a host](docs/usage.md#setting-up-a-host) for Docker access and NVIDIA drivers.
 
-Run `make image` to build `omanywhere:dev`. Then choose how to start the desktop.
+For a source-only release, run `make image` to build `omanywhere:dev`. Then choose how to start the desktop.
 
 - **AMD, Intel or NVIDIA (via CDI)**. Run `bin/omanywhere up desk`. If the GPU is on a server
   with no display of its own, see [DRM master](docs/usage.md#drm-master) for when to add

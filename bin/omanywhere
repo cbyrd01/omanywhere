@@ -14,7 +14,8 @@
 # Its keys and settings, and its password if it has one (up --password), are
 # kept in OMANYWHERE_CONFIG_DIR/NAME
 # (default ~/.config/omanywhere/NAME, mode 0700). OMANYWHERE_IMAGE is the image
-# for local builds (default omanywhere:dev). Only releases can be pulled.
+# for local builds. With no selection, up uses omanywhere:dev if present,
+# otherwise it verifies and pulls the release paired with this launcher.
 set -euo pipefail
 
 image=${OMANYWHERE_IMAGE:-omanywhere:dev}
@@ -651,7 +652,6 @@ cmd_up() {
     data=$opt_data
     gpu_args "$gpu"
     check_volumes
-    [[ -n $remake ]] || select_image "$opt_release"
     if [[ -e $config/password && $opt_password != no ]]; then
       has_password || die "$config/password is blank: write a password in it, or delete it, or pass --no-password"
       [[ $(<"$config/password") != *$'\n'* ]] ||
@@ -672,6 +672,8 @@ cmd_up() {
       die "$container was made with a password, and $config/password is gone or blank: write it back, or omanywhere down $name, then up"
   fi
   keys=$(new_keys "$keyfile" "$github") || exit 1
+  # Check the login method before downloading a desktop or changing settings.
+  if [[ $state == absent && -z $remake ]]; then select_image "$opt_release"; fi
   (umask 077 && mkdir -p "$config")
   write_keys "$keys"
   [[ -z $opt_password || -z $password ]] || make_password

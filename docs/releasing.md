@@ -8,11 +8,16 @@ with BuildKit and the containerd image store, Git, GNU Make and Python 3.11+.
 
 ## Build and test
 
-Use the commit you intend to release from a clean checkout. Start with
-[the stock build](source-collection.md#capture-one-build). Leave PATCHES unset.
-After `make image FRESH=1`, before running the inventory, pick a version matching
-`pacman -Q omarchy`. Start each upstream version at r1 and increment the suffix
-for every new build. Never reuse a published version.
+Pick a tag matching the Omarchy version you intend to ship. Start each upstream
+version at r1 and increment the suffix for every new build. Never reuse a
+published version.
+
+Set `default_release` in `lib/release.bash` to that tag and commit the change
+before building. The launcher uses it for a fresh clone or ZIP download when
+there's no local build. From a clean checkout of that commit, follow
+[the stock build](source-collection.md#capture-one-build) through
+`make image FRESH=1`, leaving PATCHES unset. Before running the inventory,
+label the image. This checks the tag against the launcher and `pacman -Q omarchy`.
 
 ```sh
 set -eu

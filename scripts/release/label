@@ -6,6 +6,10 @@ cd "$(dirname "$0")/../.."
 source lib/release.bash
 tag=${1:?usage: IMAGE=omanywhere:review-... scripts/release/label VERSION}
 valid_release "$tag" || exit 1
+[[ $tag == "$default_release" ]] || {
+  echo "Set default_release in lib/release.bash to $tag before preparing this release" >&2
+  exit 1
+}
 [[ ${IMAGE:?} =~ ^omanywhere:[a-zA-Z0-9_.-]+$ && -z $(git status --porcelain) ]] || {
   echo "Use a clean checkout and a local omanywhere: tag" >&2
   exit 1

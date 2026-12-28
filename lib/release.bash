@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# Sourced by bin/omanywhere. Only an explicit --release selects a new digest.
+# Keep the default with the launcher so archives work without Git metadata.
+default_release=v4.6.3-r2
 release='' digest=''
 
 valid_release() {
@@ -13,17 +14,25 @@ valid_digest() {
 select_image() {
   local requested=$1 project=https://github.com/cbyrd01/omanywhere
   local repo=ghcr.io/cbyrd01/omanywhere fresh='' missing=''
+  # Explicit local choices stay local. Otherwise reuse a saved release before
+  # looking for a developer build or selecting this checkout's release.
+  if [[ -n ${OMANYWHERE_IMAGE:-} ]]; then
+    docker image inspect "$image" >/dev/null 2>&1 || die "local image $image not found: check OMANYWHERE_IMAGE"
+    release='' digest=''
+    return
+  fi
+  if [[ -z $requested$release ]]; then
+    if docker image inspect "$image" >/dev/null 2>&1; then return; fi
+    docker info --format '{{.ServerVersion}}' >/dev/null || die "cannot reach Docker: check that it is running and you have access"
+    requested=$default_release
+    say "no local $image found, using Omanywhere $requested"
+  fi
   if [[ -n $requested && $requested != "$release" ]]; then
     release=$requested fresh=1
     digest=$(curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 128 \
-      "$project/releases/download/$release/image.digest") || die "cannot download the digest for $release"
+      "$project/releases/download/$release/image.digest") ||
+      die "cannot download the digest for $release. Check the release and your connection, or build locally with make image"
     valid_digest "$digest" || die "invalid image digest for $release"
-  elif [[ -n ${OMANYWHERE_IMAGE:-} ]]; then
-    release='' digest=''
-  fi
-  if [[ -z $release ]]; then
-    docker image inspect "$image" >/dev/null 2>&1 || die "image $image not found: build it with make image"
-    return
   fi
 
   image=$repo@$digest
