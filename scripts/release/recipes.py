@@ -11,7 +11,7 @@ import subprocess
 import tarfile
 from urllib.parse import quote
 
-from inventory import sha
+from inventory import flags, sha
 
 ARCH = 'https://gitlab.archlinux.org/archlinux/packaging/packages'
 OMARCHY = 'https://github.com/omacom/omarchy-pkgs.git'
@@ -22,6 +22,9 @@ def verified_inventory(directory):
     for path, expected in report['files'].items():
         if sha(directory / path) != expected:
             raise ValueError(f'inventory file changed: {path}')
+    # Apply current review rules to older captures without modifying evidence.
+    for pkg in report.get('packages', []):
+        pkg['flags'] = sorted(set(pkg['flags']) | set(flags(pkg['name'], pkg['license'])))
     return report
 
 

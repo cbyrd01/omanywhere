@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'release'))
 import inputs
 import inventory
+import payload
 import recipes
 import report
 import recover
@@ -44,6 +45,67 @@ class CaptureTests(unittest.TestCase):
     def test_multiple_license_flags(self):
         flags = inventory.flags('tool-bin', 'LGPL-2.1-only | LicenseRef-Other')
         self.assertEqual(flags, ['source-review', 'terms-review', 'binary-input'])
+
+    def test_current_rules_for_older_capture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pkg = dict(name='db5.3', license='Sleepycat', flags=['other'])
+            capture = root / 'inventory.json'
+            original = json.dumps(dict(files={}, packages=[pkg]))
+            capture.write_text(original)
+            loaded = recipes.verified_inventory(root)
+            self.assertEqual(loaded['packages'][0]['flags'], ['other', 'source-review'])
+            self.assertEqual(capture.read_text(), original)
+        self.assertIn('art-review', inventory.flags('editor', 'MIT | OFL-1.1'))
+        for terms in ('SISSL | BSD-3-Clause', 'PerlArtistic', 'GFDL-1.2-only'):
+            self.assertIn('source-review', inventory.flags('example', terms))
+
+    def test_build_hints(self):
+        body = '# curl ignored\n  nvim   --headless\n  cargo build --offline\n'
+        rows = [{'url': 'https://example.org/pi-linux-x64.tar.gz'}]
+        self.assertEqual(report.review_hints(body, rows), (['cargo build', 'nvim --headless'], True))
+        self.assertEqual(report.review_hints('', [{'url': 'x86_64-linux.patch'}]), ([], False))
+
+    def test_mtree_and_installed_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'license text').write_bytes(b'payload')
+            (root / 'copy').symlink_to('license text')
+            (root / 'config').write_bytes(b'changed')
+            records = io.BytesIO((
+                f'/set type=file sha256digest={CHECK}\n'
+                './.PKGINFO\n./usr type=dir\n./license\\040text\n./config\n'
+                './etc/hosts\n./absent\n/unset type\n./copy type=link link=license\\040text\n'
+            ).encode())
+            result = payload.scan(root, payload.files(records))
+            self.assertEqual(result['counts'], dict(match=2, different=1, runtime=1, missing=1))
+            self.assertEqual(result['notices'], [['license text', CHECK]])
+            self.assertEqual([row[0] for row in result['changes']], ['config', 'absent'])
+            with self.assertRaises(ValueError):
+                list(payload.files([b'./../outside type=dir']))
+
+    def test_unowned_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'program').write_bytes(b'payload')
+            (root / 'program').chmod(0o755)
+            (root / 'link').symlink_to('program')
+            rows = f'path\tsha256_or_symlink_target\nprogram\t{CHECK}\nlink\tprogram\n'
+            result = payload.unowned(root, io.StringIO(rows))
+            self.assertEqual(result['counts'], dict(files=1, links=1))
+            self.assertEqual(result['executables'], [['program', 'executable']])
+            with self.assertRaises(ValueError):
+                payload.unowned(root, io.StringIO(rows.replace(CHECK, 'wrong')))
+
+    def test_elf_dependency_needs_dynamic_section(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'elf'
+            path.write_bytes(b'\x7fELF' + b'libdb-5.3.so')
+            with patch('payload.subprocess.check_output', return_value=b' (NEEDED) [libdb-5.3.so]') as read:
+                self.assertEqual(payload.inspect(path)[2], ['libdb-5.3.so'])
+                read.assert_called_once_with(['readelf', '-d', path])
+                read.return_value = b' (NEEDED) [other.so]'
+                self.assertEqual(payload.inspect(path)[2], [])
 
     def test_capture_tampering(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -147,6 +209,8 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(inputs.signed_payload(files, row), ('compressed', 'xz'))
         self.assertEqual(inputs.signed_payload(files, dict(row, name='demo.tar.xz.sig')), ('compressed', None))
         self.assertEqual(inputs.signed_payload(files, dict(row, recipe='absent')), (None, None))
+        files['one', 'fix.patch.zst'] = 'patch'
+        self.assertEqual(inputs.signed_payload(files, dict(row, name='fix.patch.sig')), ('patch', 'zstd'))
 
     def test_arch_archive_member_still_needs_the_recipe_checksum(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -216,7 +280,8 @@ class SourceTests(unittest.TestCase):
 
     def test_skip_and_unapproved_hosts_are_never_fetched(self):
         with patch('inputs.fetch_file') as download:
-            inputs.retrieve(dict(url='https://example.org/x', status='pending'), set(), None)
+            inputs.retrieve(dict(url='https://example.org/x', status='pending', sums={'sha256': CHECK}), set(), None)
+            inputs.retrieve(dict(url='https://example.org/x', status='pending', sums={}), {'example.org'}, None)
             inputs.retrieve(dict(url='https://example.org/y', status='unverified'), {'example.org'}, None)
             download.assert_not_called()
 

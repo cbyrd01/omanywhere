@@ -42,6 +42,36 @@ The result in `capture/` includes the following files.
   links outside pacman's file lists, including generated caches. It omits Docker's
   runtime mounts. Review additional notices elsewhere in the filesystem too.
 
+## Check what the image actually ships
+
+Run the offline audit against the same image and directory.
+
+```sh
+scripts/release/audit-image "$work"
+```
+
+Read `payload.json` alongside the inventory. The audit compares installed
+regular files by SHA-256 and symlinks by target. It checks each repository
+package's manifest against the capture and rechecks every unowned file and
+link. It skips Docker's runtime mounts. It doesn't compare permissions, owners
+or extended attributes. The container has no network and a read-only root.
+It retains `DAC_OVERRIDE` to read protected files inside the image.
+
+- Review `changes` for missing or modified files. Configuration differences
+  are common. The report records them without failing the command.
+- Look for notices in bundled applications and plugins. `notices` lists
+  likely paths and hashes or link targets. It can't identify every embedded
+  license or determine which notices apply.
+- Check `db_users` for direct ELF dependencies on Berkeley DB 5.3. Check
+  static and runtime loading separately. The [Sleepycat license](https://opensource.org/license/sleepycat)
+  covers source information for the database and accompanying software that
+  uses it, subject to the stated exception.
+- Inspect `unowned.executables`. This includes regular files with an executable
+  bit and ELF files even when that bit is clear.
+
+A successful run means the report matches the capture. Keep the report
+private and record the disposition of each finding separately.
+
 ## Find the inputs
 
 ```sh
@@ -155,8 +185,8 @@ because rerunning the collector replaces the tables.
   contains a checksum-matched local file. `downloaded` means every declared
   SHA-256, SHA-384, SHA-512 or BLAKE2b checksum present matched. A separate
   `signature` record means GnuPG verified the detached signature using a
-  fingerprint listed by the recipe. For signatures over an uncompressed tar
-  stream, the record names the compressed object and the decompressor used.
+  fingerprint listed by the recipe. For signatures over an uncompressed archive
+  or patch, the record names the compressed object and the decompressor used.
   Check signed Git tags separately unless the row records a verified signer.
 - Git objects here are snapshots produced by `git archive`. They're useful for
   checking the recipe hash of the source, but a build that invokes Git may also
@@ -166,8 +196,10 @@ because rerunning the collector replaces the tables.
   collector can reuse regular files from them after verifying the declared
   checksums. Review the remaining contents separately, especially Git trees.
 - `possible_extra_downloads` flags a few common commands. Inspect the build
-  steps and bundled dependencies individually. For example, Chromium's recipe
-  fetches dependencies and a profile outside the primary archive.
+  steps and bundled dependencies individually. An offline build can still
+  trigger a hint. Review `binary-input` for prebuilt tools as well as installed
+  applications. A checksum on an executable doesn't identify all its sources.
+  Chromium also fetches dependencies and a profile outside its main archive.
 
 Before distribution, reconcile all missing inputs, check redistribution rights
 and notices, and test extraction and representative offline builds. A successful

@@ -163,7 +163,7 @@ def from_sourceball(row, cache, ball, temp):
 
 
 def retrieve(row, hosts, cache, ball=None):
-    if row['status'] not in ('pending', 'vcs'):
+    if row['status'] not in ('pending', 'vcs') or not row.get('sums'):
         return
     url = urlsplit(row['url'])
     if url.netloc not in hosts or url.scheme not in ('https', 'git+https'):
@@ -216,7 +216,7 @@ def verify_signature(signature, payload, recipe, keys, decompress=None, certific
                                   stdin=stdin, check=True, timeout=180,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if decompress:
-            # Kernel and Samba releases sign the uncompressed tar stream.
+            # Some releases sign the decompressed archive or patch.
             with subprocess.Popen([decompress, '-dc', '--', payload], stdout=subprocess.PIPE) as pipe:
                 result = verify('-', pipe.stdout)
                 pipe.stdout.close()
@@ -238,8 +238,8 @@ def signed_payload(payloads, row):
     key = row['recipe']
     if (key, name) in payloads:
         return payloads[key, name], None
-    if name.endswith('.tar'):
-        for ext, command in (('.xz', 'xz'), ('.gz', 'gzip')):
+    if name.endswith(('.tar', '.patch')):
+        for ext, command in (('.xz', 'xz'), ('.gz', 'gzip'), ('.zst', 'zstd')):
             if (key, name + ext) in payloads:
                 return payloads[key, name + ext], command
     return None, None
@@ -306,6 +306,7 @@ def main():
         raise ValueError('recipes are for a different capture')
     grouped = {r['recipe']: r for r in recipes['recipes']}
     expected = {r['recipe'] for r in report['packages'] if r['repo'] != 'local'}
+    review = {r['recipe'] for r in report['packages'] if 'source-review' in r['flags']}
     if set(grouped) != expected:
         raise ValueError('incomplete recipe index')
     manifest = json.loads(args.supplements.read_text()) if args.supplements else None
@@ -345,7 +346,7 @@ def main():
                and urlsplit(r['url']).netloc in hosts
                and (not (args.review_only or args.base)
                     or (args.base and r['base'] in args.base)
-                    or (args.review_only and 'source-review' in grouped[r['recipe']]['flags']))]
+                    or (args.review_only and r['recipe'] in review))]
     pending.sort(key=lambda r: (r['base'] not in (args.base or []), r['url'].startswith('https://ftp.gnu.org')))
     for row in pending:
         if row['status'] == 'failed':

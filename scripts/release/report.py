@@ -12,8 +12,19 @@ from inputs import declarations
 from recipes import verified_inventory
 
 # Heuristics for deciding where to look, never sufficient to approve redistribution.
-FETCHES = ('curl ', 'wget ', 'git clone', 'git submodule', 'cargo fetch', 'go mod ',
-           'npm install', 'npm ci', 'pnpm install', 'pip install', 'fetch-deps')
+FETCHES = re.compile(
+    r'\b(?:curl|wget|fetch-deps|git (?:clone|submodule|fetch)|cargo (?:fetch|build|install|vendor)|'
+    r'go (?:mod|build|install|get)|(?:npm|pnpm|bun) (?:install|ci)|yarn install|pip3? install|'
+    r'(?:dart|flutter) pub|nvim --headless|zig build|gradlew|FetchContent)\b')
+BINARY = re.compile(r'(?:linux[-_](?:x64|amd64|x86_64)|(?:x64|amd64|x86_64)[-_](?:unknown-)?linux|'
+                    r'\.(?:AppImage|deb|rpm|pkg\.tar\.zst)(?:$|[?#]))', re.I)
+
+
+def review_hints(body, rows):
+    commands = '\n'.join(' '.join(line.split()) for line in body.splitlines()
+                         if not line.lstrip().startswith('#'))
+    prebuilt = any(BINARY.search(row['url']) for row in rows if '://' in row.get('url', ''))
+    return sorted(set(FETCHES.findall(commands))), prebuilt
 
 
 def verify_file(cache, item):
@@ -107,7 +118,9 @@ def report(cache):
                 with tarfile.open(cache / item['file']) as tar:
                     member, = [m for m in tar if m.isfile() and m.name.endswith('/PKGBUILD')]
                     body = tar.extractfile(member).read().decode(errors='replace')
-                    extra = [term.strip() for term in FETCHES if term in body]
+                    extra, prebuilt = review_hints(body, records[key])
+                    if prebuilt and 'binary-input' not in flags:
+                        flags.append('binary-input')
             else:
                 flags.append('missing-recipe')
             check_rows(declarations(item, cache), records[key])

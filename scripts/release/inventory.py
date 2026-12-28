@@ -28,13 +28,15 @@ def fields(text):
 
 def flags(name, license):
     result = []
-    if re.search(r'GPL|MPL|CDDL|EPL|CPL|OSL|EUPL|CeCILL', license, re.I):
+    # Include conditional source requirements and alternative licenses.
+    if re.search(r'GPL|MPL|CDDL|EPL|CPL|OSL|EUPL|CeCILL|Sleepycat|Artistic|SISSL|GFDL',
+                 license, re.I):
         result.append('source-review')
     if not license or re.search(r'custom|LicenseRef|proprietary|nonfree|unknown|\bNC\b|commercial', license, re.I):
         result.append('terms-review')
     if name.endswith('-bin'):
         result.append('binary-input')
-    if re.search('font|theme|wallpaper|^ttf-|^otf-', name):
+    if re.search('font|theme|wallpaper|^ttf-|^otf-', name) or re.search(r'\b(?:OFL|CC-BY)\b', license, re.I):
         result.append('art-review')
     return result
 
