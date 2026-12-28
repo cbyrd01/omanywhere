@@ -6,7 +6,9 @@ holds one stock Omarchy desktop for one owner. You reach it with ssh, and you se
 
 ## Quick start
 
-Start in a clone or an unpacked download on a Linux x86-64 host with Docker 29
+The examples use `bin/omanywhere` in a clone or unpacked download. After the
+[quick install](../README.md#install-and-start-a-desktop), use `~/.local/bin/omanywhere`
+instead. You need a Linux x86-64 host with Docker 29
 or newer. For source-only releases, run `make image` first. For a
 [published desktop](#using-a-published-image), install curl and Cosign 3
 and skip the build. See [Setting up a host](#setting-up-a-host) for GPU setup.
@@ -16,6 +18,19 @@ bin/omanywhere up desk         # the container omanywhere-desk
 bin/omanywhere ssh-config desk >>~/.ssh/config
 gliff --headless omanywhere-desk
 ```
+
+For a release with a `run` asset, the [quick installer](../README.md#install-and-start-a-desktop)
+defaults to `up desk`. To choose a name or pass options on the first launch,
+give them to Bash after `-s --`. For example, with a public key on disk, run
+
+```sh
+curl -fsSL https://github.com/cbyrd01/omanywhere/releases/latest/download/run | bash -s -- up work --key "$HOME/.ssh/id_ed25519.pub"
+```
+
+The installer keeps each version in `~/.local/share/omanywhere/` and links
+`~/.local/bin/omanywhere` to it. Use that command directly for later starts.
+Installing a newer launcher leaves existing desktop containers and saved
+image digests alone.
 
 `up` takes your ssh keys from your ssh agent (`ssh-add -L`), from `--key FILE`, or from GitHub
 with `--github USER`. It picks the GPU, starts the container, waits for systemd, and then
@@ -275,18 +290,64 @@ containers made after that.
 
 ### Running the image without `omanywhere`
 
-To run the image some other way, such as from Compose, use the same flags. `up` runs the
-container much like this:
+Run these commands in the repo or extracted launcher directory. Both examples
+use the local `omanywhere:dev` image from `make image` by default. For a
+prebuilt image, first set the tag to one with a desktop release, then verify
+and pull it once in Bash. Leave `OMANYWHERE_IMAGE` set for subsequent commands.
+
+```bash
+tag=v4.6.3-r2
+project=https://github.com/cbyrd01/omanywhere
+digest=$(curl -qfsSL --proto '=https' --proto-redir '=https' "$project/releases/download/$tag/image.digest") &&
+  [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] &&
+  image="ghcr.io/cbyrd01/omanywhere@$digest" &&
+  cosign verify --certificate-identity "$project/.github/workflows/release.yml@refs/heads/main" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com -a "version=$tag" "$image" &&
+  docker pull "$image" && export OMANYWHERE_IMAGE="$image"
+```
+
+Stop if any check fails. To go back to a local build, run `unset OMANYWHERE_IMAGE`.
+The examples listen on localhost port 2222 and use `~/.ssh/id_ed25519.pub`.
+To change those defaults, set `OMANYWHERE_PORT` and `OMANYWHERE_SSH_KEY`
+to an unused port and the absolute path of a public key file. The default
+device is `/dev/dri` for AMD and Intel. On an NVIDIA host with CDI, run
+`export OMANYWHERE_DEVICE=nvidia.com/gpu=all` first. On CPU-only hosts,
+[create a vkms card](#setting-up-a-host) and set `OMANYWHERE_DEVICE` to
+that card's path. Give each desktop its own vkms card.
+
+#### Docker Compose
+
+The [Compose file](../compose.yaml) uses no host scripts. Start the desktop
+and wait for Docker's health check.
 
 ```sh
-docker run -d --tty --cgroupns=private --security-opt writable-cgroups=true \
-  --security-opt seccomp=lib/seccomp.json \
+docker compose up -d --wait
+docker compose port desk 22
+```
+
+Use `docker compose logs desk` to check startup. `docker compose down` keeps
+the home and state volumes. Adding `--volumes` deletes them.
+
+#### Docker run
+
+```sh
+docker run -dt --name omanywhere-desk --hostname desk --pull never \
+  --cgroupns=private --security-opt writable-cgroups=true \
+  --security-opt seccomp=./lib/seccomp.json \
   --tmpfs /run --tmpfs /run/lock --tmpfs /tmp --tmpfs /run/secrets:mode=0700 \
   --sysctl net.ipv4.tcp_notsent_lowat=131072 \
-  -v NAME-home:/home -v NAME-state:/var/lib/omanywhere \
-  -v ./authorized_keys:/run/secrets/authorized_keys:ro [-v ./password:/run/secrets/password:ro] \
-  -p 127.0.0.1:2222:22 [--device nvidia.com/gpu=all | --device /dev/dri] omanywhere:dev
+  --device "${OMANYWHERE_DEVICE:-/dev/dri}" -p "127.0.0.1:${OMANYWHERE_PORT:-2222}:22" \
+  -v omanywhere-desk-home:/home -v omanywhere-desk-state:/var/lib/omanywhere \
+  --mount "type=bind,source=${OMANYWHERE_SSH_KEY:-$HOME/.ssh/id_ed25519.pub},target=/run/secrets/authorized_keys,readonly" \
+  "${OMANYWHERE_IMAGE:-omanywhere:dev}"
 ```
+
+Use `docker stop omanywhere-desk` and `docker start omanywhere-desk` to
+stop and restart this container. With either method, try
+`ssh -p 2222 omarchy@127.0.0.1` once the container is healthy. For Gliff or
+Glifftop, add a Host block to `~/.ssh/config` with the same address, port and user.
+
+#### Container settings
 
 The `omanywhere` package (`package/omanywhere/`) makes the owner account at boot from these
 inputs (`package/omanywhere/owner` has the details):

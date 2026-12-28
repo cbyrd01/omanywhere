@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,6 +40,52 @@ pkgname = example
 
 class ReleaseTests(unittest.TestCase):
     tag = 'v4.6.3-r2'
+
+    @unittest.skipUnless(sys.platform == 'linux' and os.uname().machine == 'x86_64', 'Linux launcher')
+    def test_quick_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / 'launcher.tar.gz'
+            with tarfile.open(archive, 'w:gz') as tar:
+                script = b'#!/bin/bash\nprintf "%s\\n" "$@" >"$HOME/args"\n'
+                info = tarfile.TarInfo('omanywhere/bin/omanywhere')
+                info.mode = 0o755
+                info.size = len(script)
+                tar.addfile(info, io.BytesIO(script))
+            curl = root / 'curl'
+            curl.write_text(f'''#!/bin/bash
+[[ ${{!#}} == "{source_image.PROJECT}/releases/download/{self.tag}/omanywhere.tar.gz" ]] || exit 1
+cp "$HOME/launcher.tar.gz" launcher.tar.gz
+''')
+            curl.chmod(0o755)
+            self.assertTrue(os.access(curl, os.X_OK), 'the test needs an executable temporary directory')
+            installer = candidate.bootstrap(self.tag, archive)
+            link = root / '.local/bin/omanywhere'
+            args = root / 'args'
+
+            def run(script, *argv):
+                return subprocess.run(['bash', '-s', '--', *argv], input=script, text=True,
+                                      env={'HOME': tmp, 'PATH': tmp + ':' + os.environ['PATH']},
+                                      capture_output=True, start_new_session=True)
+
+            self.assertNotEqual(run(installer.rstrip()[:-1]).returncode, 0)
+            self.assertFalse(link.exists())
+            first = run(installer)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(args.read_text(), 'up\ndesk\n')
+            repeat = run(installer, 'up', 'test', '--key', 'a b')
+            self.assertEqual(repeat.returncode, 0, repeat.stderr)
+            self.assertEqual(args.read_text(), 'up\ntest\n--key\na b\n')
+            args.unlink()
+            archive.write_bytes(archive.read_bytes() + b'corrupt')
+            self.assertIn('checksum mismatch', run(installer).stderr)
+            self.assertFalse(args.exists())
+            self.assertFalse(list(link.resolve().parents[2].glob('.install.*')))
+            link.unlink()
+            link.write_text('user-owned')
+            self.assertIn('refusing to replace', run(installer).stderr)
+            self.assertEqual(link.read_text(), 'user-owned')
 
     def test_package_version(self):
         bundle.check_version(self.tag, '4.6.3-1')
@@ -116,6 +163,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(args[:3], ['gh', 'release', 'create'])
             self.assertNotIn(Path('private-review.json'), args)
             self.assertIn(Path('SOURCES.md'), args)
+            self.assertIn(Path('run'), args)
+            self.assertIn('--latest', args)
 
 
 class CaptureTests(unittest.TestCase):

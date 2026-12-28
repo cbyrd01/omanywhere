@@ -12,6 +12,7 @@ on:
       - patches/**
       - tools/**
       - Makefile
+      - compose.yaml
       - LICENSE
       - .dockerignore
       - .github/workflows/image.yml

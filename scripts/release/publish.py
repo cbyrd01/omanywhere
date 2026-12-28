@@ -55,7 +55,7 @@ def publish(root, data, anonymous):
     source = upload(tag + '-source', data['source'], anonymous)
     verify_image(source, read(root / 'private-review.json')['manifest'])
     upload(tag, data['image'], anonymous)
-    subprocess.run(['gh', 'release', 'create', tag, '--repo', GITHUB, '--target', revision,
+    subprocess.run(['gh', 'release', 'create', tag, '--repo', GITHUB, '--target', revision, '--latest',
                     '--title', 'Omanywhere ' + tag, '--notes-file', root / 'release.md',
                     *(root / name for name in ASSETS)], check=True)
 

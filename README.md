@@ -10,34 +10,74 @@ or even a GPU. The image uses Omarchy's packages with a few [changes to the defa
 
 ## Quick start
 
-Omanywhere is experimental (version 0). The finished image is about 12 GB.
+Omanywhere is experimental. You'll need a Linux x86-64 host with Docker 29 or
+newer, curl, Cosign 3 and a key in your SSH agent. Allow about 12 GB for the
+desktop. These commands assume a [supported GPU](docs/usage.md#cpu-and-gpu-hosts).
+For CPU-only servers or a different SSH key, see [other hosts and SSH keys](#other-hosts-and-ssh-keys).
 
-On a Linux x86-64 desktop with Docker 29 or newer, a
-[supported GPU](docs/usage.md#cpu-and-gpu-hosts) and a key in your SSH agent,
-you can build and start Omanywhere in one command.
+> **Before the first container release**, [build from source](#build-from-source).
+> The two shortcuts below need a [release](https://github.com/cbyrd01/omanywhere/releases)
+> with a desktop image and a `run` download.
 
-**The current releases are source only.** You'll need Git, `make` and about
-30 GB of free disk space for the build.
+### Install and start a desktop
+
+```sh
+curl -fsSL https://github.com/cbyrd01/omanywhere/releases/latest/download/run | bash
+```
+
+This runs a script from GitHub as your user. It installs the launcher at
+`~/.local/bin/omanywhere` and starts a desktop named `desk`. It leaves your shell
+configuration alone. See [SECURITY.md](SECURITY.md#verify-the-launcher) for how to
+verify the launcher before running it.
+
+### Clone and run
+
+```sh
+git clone https://github.com/cbyrd01/omanywhere.git && cd omanywhere && bin/omanywhere up desk
+```
+
+If you already downloaded the repo, run `bin/omanywhere up desk` in its directory.
+Both methods use a local `omanywhere:dev` build if you have one. Otherwise, the
+launcher verifies and downloads the [matching desktop](docs/usage.md#using-a-published-image).
+
+### Connect
+
+When the `desktop` line says `running`, print the SSH settings on the Linux host.
+If it says `skipped`, see [Troubleshooting](#troubleshooting). By default, the
+desktop uses [passwordless sudo](#security) and the idle lock is off.
+
+```sh
+omanywhere ssh-config desk
+```
+
+Use `~/.local/bin/omanywhere` if it isn't on your PATH, or `bin/omanywhere` in a checkout.
+
+Copy the block into `~/.ssh/config` on the machine you'll connect from. If that's a
+different machine, add `ProxyJump you@your-server` inside the block, using your usual SSH
+login for the Linux host. The container listens on the host's `127.0.0.1` by default, so
+you can [connect through the host](docs/usage.md#ssh) without opening another port.
+
+- With Gliff, run `gliff --headless omanywhere-desk` to open the desktop in a window.
+- In Glifftop, connect to `omanywhere-desk` and choose **Virtual Screen**.
+
+## Advanced installation
+
+### Build from source
+
+With Git, `make` and about 30 GB free, you can build and start a desktop in one go.
+The build verifies the Arch base image using the project's tools container.
 
 ```sh
 git clone https://github.com/cbyrd01/omanywhere.git && cd omanywhere && make image && bin/omanywhere up desk
 ```
 
-If your clone or unpacked download has a [matching prebuilt desktop](docs/usage.md#using-a-published-image),
-skip the build. From the repository directory, run
+### Docker Compose and Docker run
 
-```sh
-bin/omanywhere up desk
-```
+To manage the desktop yourself, use [Docker Compose](docs/usage.md#docker-compose)
+or [Docker run](docs/usage.md#docker-run). Both use a local image, an SSH public
+key file and the seccomp profile from this repo. You choose the GPU and SSH port.
 
-If there's no local `omanywhere:dev`, the launcher uses curl and Cosign 3 to
-verify and pull the matching release.
-
-When the `desktop` line says `running`, [connect with Gliff or Glifftop](#connect).
-If it says `skipped`, see [Troubleshooting](#troubleshooting). By default, the desktop uses
-[passwordless sudo](#security) and the idle lock is off.
-
-### Other hosts and setup options
+### Other hosts and SSH keys
 
 For a new Arch Linux cloud server, [cloud-init](docs/usage.md#a-new-cloud-host) can build
 the image and start your first desktop on boot. For an existing Linux host, start with
@@ -68,22 +108,6 @@ For a source-only release, run `make image` to build `omanywhere:dev`. Then choo
 By default, `up` uses the public keys in the host's SSH agent. If you're connecting from
 another machine, add `--key FILE` to the `up` command with a copy of that machine's public
 key on the host, or use `--github USER` to get your public keys from GitHub.
-
-### Connect
-
-On the Linux host, print the SSH settings for the desktop.
-
-```sh
-bin/omanywhere ssh-config desk
-```
-
-Copy the block into `~/.ssh/config` on the machine you'll connect from. If that's a
-different machine, add `ProxyJump you@your-server` inside the block, using your usual SSH
-login for the Linux host. The container listens on the host's `127.0.0.1` by default, so
-you can [connect through the host](docs/usage.md#ssh) without opening another port.
-
-- With Gliff, run `gliff --headless omanywhere-desk` to open the desktop in a window.
-- In Glifftop, connect to `omanywhere-desk` and choose **Virtual Screen**.
 
 ## Default apps
 
@@ -124,10 +148,10 @@ To move an existing desktop to the new image, [recreate the container](#stop-or-
 ## Stop or recreate a desktop
 
 Closing the Gliff window leaves the desktop running. To stop it and keep the container,
-run `docker stop omanywhere-desk`. Run `bin/omanywhere up desk` to start it again, including
+run `docker stop omanywhere-desk`. Run `omanywhere up desk` to start it again, including
 after a host reboot.
 
-`bin/omanywhere down desk` removes the container. The next `up` creates a new one from the
+`omanywhere down desk` removes the container. The next `up` creates a new one from the
 image. Your home directory and the desktop's SSH host key survive in Docker volumes.
 System packages you installed in the container are gone.
 
@@ -140,7 +164,7 @@ remove the volumes and settings too, see [`down --purge`](docs/usage.md#commands
 Run these on the Linux host to check the desktop session and read the boot log.
 
 ```sh
-bin/omanywhere status desk
+omanywhere status desk
 docker logs omanywhere-desk
 ```
 

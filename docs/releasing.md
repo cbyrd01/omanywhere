@@ -69,11 +69,18 @@ verified input records with an adjacent `objects/` cache. These replace matching
 recipe and URL pairs. Recheck signatures and Git provenance during collection.
 Use a new destination for each attempt.
 
-Review the exact release notes in `release.md`, the five public assets listed
+Review the exact release notes in `release.md`, the six public assets listed
 in `candidate.ASSETS`, the extracted source image and the private evidence in
 `private-review.json`. Retain the inputs, tests, decisions and a separate backup
 of both images. Keep matching sources available for as long as the desktop
 is downloadable and for any further required retention period.
+
+The generated `run` asset pins the release tag and the SHA-256 of
+`omanywhere.tar.gz`. Check both before dispatch. Every release marked Latest
+must include `run` for the README link to keep working. Keep immutable releases
+enabled in the repository settings. Use a current GitHub CLI that stages all
+assets in a draft before publishing. After publication, the assets and tag
+are locked.
 
 ## When authorized to publish
 
@@ -94,7 +101,8 @@ is downloadable and for any further required retention period.
    make it public when authorized and retry the same candidate. A different
    digest or existing Git tag stops publication. Inspect partial failures
    before retrying, including drafts in GitHub Releases.
-4. Verify both downloads from an empty, signed-out Docker host. Follow the
+4. [Verify the launcher attestation](../SECURITY.md#verify-the-launcher) and
+   verify both image downloads from an empty, signed-out Docker host. Follow the
    generated source instructions, launch the desktop using the release notes,
    and check SSH and Gliff. Update the README quick start and announcement
    only after that succeeds. For a regression, recommend the previous version

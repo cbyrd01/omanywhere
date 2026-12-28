@@ -1,0 +1,34 @@
+# See docs/usage.md for image verification, GPU selection and SSH keys.
+services:
+  desk:
+    image: ${OMANYWHERE_IMAGE:-omanywhere:dev}
+    pull_policy: never
+    hostname: desk
+    tty: true
+    cgroup: private
+    security_opt:
+      - writable-cgroups=true
+      - seccomp=./lib/seccomp.json
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+      - /run/secrets:mode=0700
+    sysctls:
+      net.ipv4.tcp_notsent_lowat: 131072
+    devices:
+      - "${OMANYWHERE_DEVICE:-/dev/dri}"
+    ports:
+      - "127.0.0.1:${OMANYWHERE_PORT:-2222}:22"
+    volumes:
+      - home:/home
+      - state:/var/lib/omanywhere
+      - type: bind
+        source: ${OMANYWHERE_SSH_KEY:-${HOME}/.ssh/id_ed25519.pub}
+        target: /run/secrets/authorized_keys
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  home:
+  state:

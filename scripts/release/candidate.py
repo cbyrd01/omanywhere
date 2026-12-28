@@ -10,7 +10,7 @@ import subprocess
 from bundle import HASH, TAG, check_version, read, sha
 from source_image import PROJECT, REPO, docker, manifest, verify_image
 
-ASSETS = ('image.digest', 'omanywhere.tar.gz', 'packages.tsv', 'SOURCES.md', 'SHA256SUMS')
+ASSETS = ('image.digest', 'omanywhere.tar.gz', 'run', 'packages.tsv', 'SOURCES.md', 'SHA256SUMS')
 FILES = (*ASSETS, 'release.md', 'private-review.json', 'tests.json')
 
 
@@ -65,6 +65,24 @@ def test_image(root, image):
         json.dump(dict(image=image, revision=revision), f)
 
 
+def bootstrap(tag, archive):
+    if not TAG.fullmatch(tag):
+        raise ValueError('invalid launcher version')
+    template = Path(__file__).with_name('run').read_text()
+    return template.replace('@VERSION@', tag).replace('@SHA256@', sha(archive))
+
+
+def package_launcher(root, revision, tag):
+    if f'default_release={tag}' not in Path('lib/release.bash').read_text().splitlines():
+        raise ValueError('launcher version does not match the release')
+    archive = root / 'omanywhere.tar.gz'
+    subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=omanywhere/',
+                    '-o', archive, revision, 'bin', 'lib', 'host', 'docs', 'compose.yaml',
+                    'LICENSE', 'LICENSES', 'README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md'], check=True)
+    (root / 'run').write_text(bootstrap(tag, archive))
+    subprocess.run(['bash', '-n', root / 'run'], check=True)
+
+
 def prepare(root):
     revision = checkout()
     review = read(root / 'private-review.json')
@@ -78,13 +96,11 @@ def prepare(root):
     p = validate(root, tag, revision, source)
     if read(root / 'tests.json') != dict(image=image, revision=revision):
         raise ValueError('test results do not match the image and checkout')
-    subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=omanywhere/',
-                    '-o', root / 'omanywhere.tar.gz', revision, 'bin', 'lib', 'host', 'docs',
-                    'LICENSE', 'LICENSES', 'README.md', 'THIRD_PARTY_NOTICES.md'], check=True)
+    package_launcher(root, revision, tag)
     url = f'{PROJECT}/releases/download/{tag}'
     (root / 'SOURCES.md').write_text(f"""# Omanywhere {tag} sources and notices
 
-[Installed packages]({url}/packages.tsv) · [Build instructions]({PROJECT}/tree/{revision}#quick-start)
+[Installed packages]({url}/packages.tsv) · [Build instructions]({PROJECT}/tree/{revision}#build-from-source)
 
 The desktop and its sources are separate downloads. To get the sources,
 build recipes and license notices without running the source image, use
@@ -108,18 +124,25 @@ The source tag is `{REPO}:{tag}-source`.
     (root / 'release.md').write_text(f"""Omanywhere {tag} runs Omarchy {p['omarchy']} on Linux x86-64.
 It includes Gliff {p['gliff']}, Hyprland {p['hyprland']}, Chromium and Pi.
 
-On a Linux desktop with a supported GPU, Docker 29+, Git, curl, Cosign 3
-and a key in your SSH agent, run this from a directory you can write to.
+On a Linux desktop with a supported GPU, Docker 29+, curl, Cosign 3
+and a key in your SSH agent, install the launcher and start a desktop.
+
+```sh
+curl -fsSL {url}/run | bash
+```
+
+Or clone the release and run it from the checkout.
 
 ```sh
 git clone --depth 1 --branch {tag} {PROJECT}.git && cd omanywhere && bin/omanywhere up desk --release {tag}
 ```
 
-Run `bin/omanywhere ssh-config desk` and copy the result into `~/.ssh/config`.
+Run `~/.local/bin/omanywhere ssh-config desk` (or `bin/omanywhere ssh-config desk`
+in the checkout) and copy the result into `~/.ssh/config`.
 Then run `gliff --headless omanywhere-desk` or connect with Glifftop.
 SSH listens on localhost. The default account has passwordless sudo.
 
-[Host setup and CPU-only desktops]({PROJECT}/blob/{revision}/docs/usage.md) · [Sources and notices]({url}/SOURCES.md)
+[Host setup and CPU-only desktops]({PROJECT}/blob/{revision}/docs/usage.md) · [Security]({PROJECT}/blob/{revision}/SECURITY.md) · [Sources and notices]({url}/SOURCES.md)
 
 Desktop `{REPO}:{tag}`
 Digest `{image}`
@@ -143,6 +166,8 @@ def verify(root, tag, revision, checksum):
         raise ValueError('dispatch does not match candidate')
     if data['files'] != {name: sha(root / name) for name in FILES}:
         raise ValueError('candidate files changed')
+    if (root / 'run').read_text() != bootstrap(tag, root / 'omanywhere.tar.gz'):
+        raise ValueError('installer does not match launcher archive')
     validate(root, tag, revision, data['source'])
     review = read(root / 'private-review.json')
     if review['image'] != data['image']:

@@ -5,6 +5,39 @@
 Report it privately through GitHub's private vulnerability reporting: the repository's
 **Security** tab, then **Report a vulnerability**. Please don't open a public issue for it.
 
+## Verify the launcher
+
+The quick install runs the `run` script from GitHub on your host. It checks the
+SHA-256 of the launcher archive against a value embedded in the script before
+extracting it. That protects against a mismatched download. You still trust the
+script itself. Run it as your normal user. Access to a rootful
+[Docker daemon](https://docs.docker.com/engine/install/linux-postinstall/)
+gives a program root-level control of the host.
+
+To check the launcher **before running any Omanywhere code**, use a GitHub CLI
+with [`gh release verify-asset`](https://cli.github.com/manual/gh_release_verify-asset).
+Choose a published [immutable release](https://github.com/cbyrd01/omanywhere/releases)
+that lists `omanywhere.tar.gz`. Earlier source-only releases don't have this asset.
+Run the following in an empty directory, using the tag you chose.
+
+```sh
+repo=cbyrd01/omanywhere
+tag=v4.6.3-r2
+gh release download "$tag" -R "$repo" -p omanywhere.tar.gz &&
+  gh release verify-asset "$tag" omanywhere.tar.gz -R "$repo" &&
+  tar -xzf omanywhere.tar.gz
+```
+
+Stop if any step fails. GitHub checks the archive against its signed release
+attestation. This ties the file to the published release. It doesn't review the
+code for you. Inspect `omanywhere/bin/omanywhere` and `omanywhere/lib/`, then run
+`omanywhere/bin/omanywhere up desk --release "$tag"` when you're ready.
+
+The desktop image has a separate signature. The launcher uses Cosign to
+check the GitHub Actions issuer, this repository's release workflow on
+`main` and the version annotation before pulling by digest. Explicit local
+builds and images selected through `OMANYWHERE_IMAGE` are your responsibility.
+
 ## Scope
 
 - the image (`image/Containerfile` and the `omanywhere` package in `package/omanywhere/`);

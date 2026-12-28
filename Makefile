@@ -48,10 +48,10 @@ image: verify-base
 # /dev/kvm: test-desktop, test-desktop-vm, test-gliff and test-gliff-vm.
 test: test-session-logic test-boot test-owner test-cli test-release
 
-# Test inventory matching and source checks offline, with the desktop's Python.
+# The offline installer test runs a fixture launcher from the temporary filesystem.
 test-release: image
 	tests/release-cli.sh
-	docker run --rm --pull never --network none --read-only --tmpfs /tmp \
+	docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec,nosuid,nodev \
 		-v "$(CURDIR)/scripts/release:/repo/scripts/release:ro" \
 		-v "$(CURDIR)/tests/release.py:/repo/tests/release.py:ro" \
 		--entrypoint python $(IMAGE) -B /repo/tests/release.py
