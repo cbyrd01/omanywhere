@@ -8,7 +8,6 @@ first, and only a fix that is already there is carried here.
 
 | Patch | Upstream | Fixes | Drop when |
 |---|---|---|---|
-| [`gliff/0001`](gliff/0001-restore-a-headless-outputs-mode-after-a-reload.patch) | [omacom/gliff#92](https://github.com/omacom/gliff/pull/92) | A config reload (`hyprctl reload`, which a theme change runs) puts the headless output back to its default mode, and the picture stays that size. | Omarchy ships a gliff with #92 |
 | [`omarchy/0001`](omarchy/0001-keep-the-wallpaper-while-it-is-decoded-again.patch) | [omacom/omarchy#14084](https://github.com/omacom/omarchy/pull/14084), in part | The desktop goes black for about 0.2 s on each change of size or scale, as when a gliff window is resized, while the wallpaper is decoded again. | Omarchy ships `retainWhileLoading` on the desktop background |
 
 Each patch file starts with where it came from: the pull request, its author, the commit it
@@ -16,14 +15,6 @@ was taken from, and why.
 
 ## How the build applies them
 
-- **gliff** (`gliff/`): the build downloads the release archive of the gliff Omarchy ships,
-  checks it against the sum in `gliff/target`, applies the patches with no fuzz, and builds it
-  with gliff's own `pkgbuild/PKGBUILD`, as Omarchy's package is built, with `pkgrel` 1.1.
-  pacman installs it over Omarchy's `gliff 0.5.2-1` and owns its files; `pacman -Q gliff`
-  shows `0.5.2-1.1`, and Omarchy's next gliff release replaces it. Rust and the libraries
-  come from Omarchy's stable mirror of Arch. The crates come from crates.io, checked against
-  gliff's `Cargo.lock`, in a step of their own: the compile has no network. The tests of the
-  crates the patches change run before gliff is packaged.
 - **Omarchy's shell** (`omarchy/`): the patches are applied in place to the installed files
   under `/usr/share/omarchy`, with no fuzz. Omarchy's plugin registry lets no user plugin
   stand in for a first-party one, and rebuilding the whole `omarchy` package for a two-line
@@ -42,7 +33,7 @@ than the one its `target` names. Then:
 1. Check whether the new release has the fix. If it does, delete the patch, and the directory
    with its last patch, and update the table above.
 2. If it doesn't, rebase the patch onto the new release with no change to its code, and
-   update `target`: the package version, and for gliff the archive URL and its sum.
+   update the package version in `target`.
 3. Build both images without Docker's cache, which may hold an older Omarchy:
    `make image FRESH=1` and `make image PATCHES=1 FRESH=1`.
 4. Run `make test PATCHES=1`, and `tests/gliff.sh`
