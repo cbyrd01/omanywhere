@@ -111,6 +111,18 @@ def source_git(row, item, recipe, cache, tmp, parents, verify):
     return evidence
 
 
+def signed_payload(payloads, row):
+    name = row['name'].rsplit('.', 1)[0]
+    key = row['recipe']
+    if (key, name) in payloads:
+        return payloads[key, name], None
+    if name.endswith(('.tar', '.patch')):
+        for ext, command in (('.xz', 'xz'), ('.gz', 'gzip'), ('.zst', 'zstd')):
+            if (key, name + ext) in payloads:
+                return payloads[key, name + ext], command
+    return None, None
+
+
 def recover(rows, cache, grouped, manifest, check, verify):
     items = manifest['items']
     by_name = {(r['recipe'], r.get('name')): r for r in rows}
@@ -130,13 +142,15 @@ def recover(rows, cache, grouped, manifest, check, verify):
                     evidence = source_git(row, item, recipe, cache, tmp, by_name, verify)
                     status = 'downloaded' if row['sums'] else 'git-pinned'
                 elif 'signature' in item and row.get('keys') and row['name'].endswith(('.asc', '.sig', '.sign')):
-                    payload = by_name[key, row['name'].rsplit('.', 1)[0]]
-                    if payload['status'] != 'downloaded':
+                    downloaded = {k: v for k, v in by_name.items() if v['status'] == 'downloaded'}
+                    payload, decompress = signed_payload(downloaded, row)
+                    if payload is None:
                         raise ValueError('no verified payload')
                     shutil.copyfile(local(cache, item['signature']), data)
                     keys = [local(cache, p) for p in item.get('certificates', [])]
-                    signer = verify(data, cache / payload['file'], recipe, row['keys'], certificates=keys)
-                    evidence.update(signer=signer, payload=payload['sha256'], certificates=[sha(k) for k in keys])
+                    signer = verify(data, cache / payload['file'], recipe, row['keys'], decompress, certificates=keys)
+                    evidence.update(signer=signer, payload=payload['sha256'], decompress=decompress,
+                                    certificates=[sha(k) for k in keys])
                     status = 'signature'
                 elif row['sums'] and 'file' in item:
                     shutil.copyfile(local(cache, item['file']), data)

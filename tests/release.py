@@ -22,6 +22,8 @@ import payload
 import recipes
 import report
 import recover
+import reuse
+import stable
 
 CHECK = hashlib.sha256(b'payload').hexdigest()
 BASE = dict(base='libexample', version='1:2-3')
@@ -36,6 +38,97 @@ SRCINFO = f"""pkgbase = libexample
     source_aarch64 = ignored
 pkgname = example
 """
+
+
+class MaintenanceTests(unittest.TestCase):
+    def test_versions(self):
+        tags = ['v4.6.3-r1', 'v4.6.3-r2']
+        def next_version(package, revision=False):
+            return stable.next_tag(tags[-1], '4.6.3-1', package, tags, revision)
+        self.assertEqual(next_version('4.6.3-1'), 'v4.6.3-r2')
+        self.assertEqual(next_version('4.6.3-1', True), 'v4.6.3-r3')
+        self.assertEqual(next_version('4.6.3-2'), 'v4.6.3-r3')
+        self.assertEqual(next_version('4.10.0-1'), 'v4.10.0-r1')
+        for version in ['4.5.99-3', '4.6.3-0', '4.6.3', '4.6.3-1\n', 'v4.6.4-1']:
+            with self.assertRaises(ValueError):
+                next_version(version)
+        with self.assertRaises(ValueError):
+            stable.next_tag('v4.6.3-r3', None, '4.6.3-1', tags, True)
+
+    def test_stable_update_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher, target = Path(tmp) / 'launcher', Path(tmp) / 'target'
+            launcher.write_text('default_release=v4.6.3-r2\n')
+            target.write_text("package='omarchy 4.6.3-1'\n")
+            with patch.object(stable, 'LAUNCHER', launcher), patch.object(stable, 'TARGET', target):
+                stable.propose('4.7.0-1', [])
+                self.assertEqual(launcher.read_text(), 'default_release=v4.6.3-r2\n')
+                stable.propose('4.7.0-1', [], write=True)
+                self.assertEqual(launcher.read_text(), 'default_release=v4.7.0-r1\n')
+                self.assertEqual(target.read_text(), "package='omarchy 4.7.0-1'\n")
+                self.assertEqual(stable.propose('4.7.0-1', []), ('v4.7.0-r1', 'v4.7.0-r1'))
+
+    def test_reject_unverified_or_mislabeled_package(self):
+        meta = (f'%FILENAME%\nomarchy-4.7.0-1-x86_64.pkg.tar.zst\n\n%VERSION%\n4.7.0-1\n\n'
+                f'%NAME%\nomarchy\n\n%SHA256SUM%\n{CHECK}\n\n%PGPSIG%\nc2ln\n').encode()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(stable, 'download'), \
+             patch.object(stable, 'member', return_value=meta) as member, \
+             patch.object(stable, 'sha', return_value=CHECK), patch('stable.subprocess.run'), \
+             patch('stable.subprocess.check_output', return_value='bad signer') as gpg:
+            with self.assertRaisesRegex(ValueError, 'signer'):
+                stable.verify_package(Path(tmp))
+            self.assertEqual(member.call_count, 1)
+            gpg.return_value = '[GNUPG:] VALIDSIG ' + stable.SIGNER + ' 123'
+            member.side_effect = [meta, b'pkgname = omarchy\npkgver = 4.6.3-1\narch = x86_64\n']
+            with self.assertRaisesRegex(ValueError, 'pkgver'):
+                stable.verify_package(Path(tmp))
+
+    def test_seed_is_private_and_invalidates_changed_packages(self):
+        row = dict(base='old', name='a', version='1', arch='x86_64', sha256=CHECK,
+                   recipe=CHECK, repo='extra', license='MIT', flags=[])
+        same = dict(row, name='b', base='same')
+        with tempfile.TemporaryDirectory() as tmp:
+            before, after = Path(tmp) / 'before', Path(tmp) / 'after'
+            for work, first in [(before, row), (after, dict(row, sha256='0' * 64))]:
+                (work / 'capture').mkdir(parents=True)
+                (work / 'capture/inventory.json').write_text(json.dumps(dict(packages=[first, same], files={})))
+            (before / 'additions').mkdir()
+            (before / 'additions/license').write_bytes(b'payload')
+            item = dict(base='same', kind='notice', name='license', sha256=CHECK)
+            selection = dict(inventory=inventory.sha(before / 'capture/inventory.json'),
+                             include=['same', 'old'], additions=[item, dict(item, base='old', name='stale')], omit=[])
+            (before / 'selection.json').write_text(json.dumps(selection))
+            with patch('reuse.selected_inputs', return_value=[]):
+                reuse.seed(before, after)
+            self.assertFalse((after / 'selection.json').exists())
+            self.assertEqual(bundle.read(after / 'selection.draft.json')['additions'], [item])
+            self.assertEqual(bundle.read(after / 'changes.json')['review'], ['old'])
+            self.assertTrue(bundle.read(after / 'inputs.json')['partial'])
+            with self.assertRaises(ValueError):
+                reuse.seed(before, after)
+            with self.assertRaises(ValueError):
+                reuse.copy_checked(before / 'additions/license', after / 'other', '0' * 64)
+
+    def test_manual_signature_and_unsupported_url(self):
+        payload = dict(base='demo', name='a.tar.xz', recipe=CHECK, url='ftp://example.org/a.tar.xz',
+                       sums={'sha256': CHECK}, status='downloaded', sha256=CHECK, recovered=True, file='payload')
+        expected = dict(payload, status='unsupported')
+        report.check_rows([expected], [payload])
+        with self.assertRaises(ValueError):
+            report.check_rows([expected], [dict(payload, recovered=False)])
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'objects').mkdir()
+            (work / 'signature').write_bytes(b'signature')
+            sig = dict(base='demo', name='a.tar.sign', recipe=CHECK, url='https://example.org/a.tar.sign',
+                       keys=['signer'], sums={}, status='unverified')
+            item = dict(recipe=CHECK, url=sig['url'], signature='signature', origin='local')
+            with patch('inputs.verify_signature', return_value='signer') as verify:
+                recover.recover([payload, sig], work, {CHECK: dict(file='recipe')},
+                                dict(items=[item]), inputs.check, verify)
+            self.assertEqual(verify.call_args.args[4], 'xz')
+            self.assertEqual(sig['payload'], CHECK)
+            self.assertEqual(sig['decompress'], 'xz')
 
 
 class ReleaseTests(unittest.TestCase):

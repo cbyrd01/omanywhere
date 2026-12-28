@@ -75,7 +75,7 @@ select_image ''
 [[ $image == "$pinned" && $release == "$tag" && $digest == "$good" ]]
 container_state() { echo running; }
 cmd_up trial --release "$tag"
-reject cmd_up trial --release v4.6.3-r3
+reject cmd_up trial --release "${tag}1"
 container_state() { echo exited; }
 volume_dir() { return 1; }
 out=$(cmd_status trial)

@@ -181,7 +181,7 @@ Both images use Omarchy's Gliff package. Gliff 0.5.3 includes the
 [fix for desktop size after a config reload](https://github.com/omacom/gliff/pull/92).
 
 `make image PATCHES=1` adds a [wallpaper fix](patches/README.md) for
-[Omarchy 4.6.3](patches/omarchy/target). It keeps the wallpaper on screen while
+[the pinned Omarchy package](patches/omarchy/target). It keeps the wallpaper on screen while
 you resize the desktop. If Omarchy has moved on, use the stock build until the
 patch catches up.
 

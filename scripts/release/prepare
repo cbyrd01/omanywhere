@@ -1,0 +1,65 @@
+#!/bin/bash
+# Only on an isolated, private preparation host. No pushing or signing.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+# shellcheck source=lib/release.bash
+source lib/release.bash
+root=${PREPARE_ROOT:?set PREPARE_ROOT to the private preparation directory}
+[[ $root == /* && -d $root && -z $(git status --porcelain) ]] || exit 1
+root=$(realpath "$root")
+[[ $root != "$PWD" && $root != "$PWD/"* ]] || exit 1
+tag=$default_release
+valid_release "$tag"
+rev=$(git rev-parse HEAD)
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+  echo "$tag already exists"
+  exit 0
+fi
+base="$root/$tag/$rev"
+work="$base/review"
+dest="$base/release/$tag"
+if [[ ${1:-} == --assemble ]]; then
+  [[ -f $work/selection.json && -f $dest/tests.json && ! -e $dest/sources ]] || {
+    echo "Need a reviewed selection and test record for $rev in a fresh destination." >&2
+    exit 1
+  }
+  echo "Assembling $tag from $rev. Review the checksum in the private assembly log."
+  exec >"$base/assemble.log" 2>&1
+  python3 -B scripts/release/bundle.py "$work" "$tag" "$dest"
+  python3 -B scripts/release/source_image.py "$dest"
+  python3 -B scripts/release/candidate.py "$dest"
+  review=$(sha256sum "$dest/candidate.json" | cut -d' ' -f1)
+  python3 -B scripts/release/candidate.py "$dest" --check "$review"
+  exit 0
+fi
+[[ $# == 0 ]] || exit 2
+mkdir -p "$root/$tag"
+mkdir "$base"
+echo "Preparing $tag from $rev. Logs and evidence stay in the private preparation directory."
+# Keep package-level findings and test output off the public Actions log.
+exec >"$base/prepare.log" 2>&1
+mkdir "$work"
+unset PATCHES OMANYWHERE_IMAGE
+export IMAGE="omanywhere:review-$rev"
+make image FRESH=1 PATCHES=
+id=$(scripts/release/label "$tag")
+export IMAGE=$id
+printf '%s\n' "$IMAGE" > "$work/image.id"
+scripts/release/inventory "$work/capture"
+scripts/release/audit-image "$work"
+python3 -B scripts/release/candidate.py "$dest" --test "$IMAGE"
+if [[ -d $root/previous ]]; then
+  python3 -B scripts/release/reuse.py "$root/previous" "$work"
+fi
+options=()
+if [[ -f $root/hosts ]]; then
+  cp "$root/hosts" "$work/hosts"
+  options+=(--hosts hosts --review-only --base chromium --base pi-coding-agent --base omarchy --base gliff)
+fi
+scripts/release/collect "$work" "${options[@]}" || {
+  status=$?
+  [[ $status == 3 && -s $work/review.tsv ]] || exit "$status"
+  echo "Some declared inputs still need review."
+}
+echo "Review the inventory, sources and notices before assembling this release."
