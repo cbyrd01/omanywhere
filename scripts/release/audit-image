@@ -1,0 +1,32 @@
+#!/bin/bash
+# Inspect the captured image offline, using the original Docker ID.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=${1:?usage: scripts/release/audit-image WORK}
+work=$(cd "$work" && pwd)
+id=$(docker image inspect --format '{{.Id}}' "${IMAGE:?set IMAGE to the captured stock image}")
+# Read protected package files such as dbus-daemon-launch-helper. The only
+# host file mounted here is the read-only list of paths and expected hashes.
+run=(docker run --pull never --rm --network none --read-only --no-healthcheck --cap-drop ALL --cap-add DAC_OVERRIDE
+  --mount "type=bind,source=$work/capture/unowned.tsv,target=/unowned.tsv,readonly"
+  --security-opt no-new-privileges -i --entrypoint python "$id" -B -)
+tmp=$(mktemp "$work/payload.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+"${run[@]}" "$id" <scripts/release/payload.py >"$tmp"
+docker run --pull never --rm --network none --read-only --no-healthcheck --cap-drop ALL \
+  --user "$(id -u):$(id -g)" --security-opt no-new-privileges --mount "type=bind,source=$tmp,target=/payload.json,readonly" \
+  --mount "type=bind,source=$work/capture/inventory.json,target=/inventory.json,readonly" \
+  --entrypoint python "$id" -B -c '
+import json
+report = json.load(open("/payload.json"))
+stock = json.load(open("/inventory.json"))
+if stock["image"] != report["image"] or set(report["packages"]) != {p["name"] for p in stock["packages"]}:
+    raise SystemExit("wrong image or package list")
+if report["unowned"]["manifest"] != stock["files"]["unowned.tsv"]:
+    raise SystemExit("unowned list differs from capture")
+for p in stock["packages"]:
+    name = p["name"]
+    if p["repo"] != "local" and report["packages"][name]["manifest"] != stock["files"][f"packages/{name}/.MTREE"]:
+        raise SystemExit("manifest differs for " + name)
+'
+mv "$tmp" "$work/payload.json"

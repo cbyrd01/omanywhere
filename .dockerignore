@@ -3,6 +3,7 @@
 .git
 .cache
 notes
+out
 .superpowers
 tests
 bin

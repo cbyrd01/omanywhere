@@ -6,16 +6,31 @@ holds one stock Omarchy desktop for one owner. You reach it with ssh, and you se
 
 ## Quick start
 
-On the host, you need Docker 29 or newer, `make`, and the image. On Arch,
-`sudo bin/omanywhere-host setup` installs what the host needs (see
-[Setting up a host](#setting-up-a-host)).
+The examples use `bin/omanywhere` in a clone or unpacked download. After the
+[quick install](../README.md#install-and-start-a-desktop), use `~/.local/bin/omanywhere`
+instead. You need a Linux x86-64 host with Docker 29
+or newer. For source-only releases, run `make image` first. For a
+[published desktop](#using-a-published-image), install curl and Cosign 3
+and skip the build. See [Setting up a host](#setting-up-a-host) for GPU setup.
 
 ```sh
-make image                     # builds omanywhere:dev
 bin/omanywhere up desk         # the container omanywhere-desk
 bin/omanywhere ssh-config desk >>~/.ssh/config
 gliff --headless omanywhere-desk
 ```
+
+For a release with a `run` asset, the [quick installer](../README.md#install-and-start-a-desktop)
+defaults to `up desk`. To choose a name or pass options on the first launch,
+give them to Bash after `-s --`. For example, with a public key on disk, run
+
+```sh
+curl -fsSL https://github.com/cbyrd01/omanywhere/releases/latest/download/run | bash -s -- up work --key "$HOME/.ssh/id_ed25519.pub"
+```
+
+The installer keeps each version in `~/.local/share/omanywhere/` and links
+`~/.local/bin/omanywhere` to it. Use that command directly for later starts.
+Installing a newer launcher leaves existing desktop containers and saved
+image digests alone.
 
 `up` takes your ssh keys from your ssh agent (`ssh-add -L`), from `--key FILE`, or from GitHub
 with `--github USER`. It picks the GPU, starts the container, waits for systemd, and then
@@ -56,7 +71,8 @@ If Docker can't remove a volume, such as one another container uses, `down --pur
 what it can, names that volume, and keeps the config directory, which holds its password, if it
 has one. The files of volumes made with `--data` stay in their directory either way.
 
-`OMANYWHERE_IMAGE` picks the image. The default is `omanywhere:dev`. `up` never pulls an image.
+Local builds default to `omanywhere:dev`. To choose another local image, set
+`OMANYWHERE_IMAGE`. The launcher never pulls a local build.
 `make image PATCHES=1` builds `omanywhere:dev-patched`, with the upstream fixes Omarchy hasn't
 released yet ([patches/README.md](../patches/README.md)). A desktop made from it has a
 `patches` line in `status` naming them.
@@ -68,6 +84,39 @@ A container that exists keeps the image it was made from, because `up` only star
 one exception keeps the image too: a `--gpu vkms` container whose card has a new number is
 made again from the same image (see [Setting up a host](#setting-up-a-host)).
 
+### Using a published image
+
+The launcher uses curl and Cosign 3 on the Docker host. On Arch Linux, run
+`sudo pacman -Syu --needed curl cosign` for a full upgrade and both packages.
+On other distributions, follow the
+[Cosign installation guide](https://docs.sigstore.dev/cosign/system_config/installation/).
+Check `cosign version` before the first download.
+
+Look for a desktop image and an `image.digest` download on the
+[release page](https://github.com/cbyrd01/omanywhere/releases). Keep the
+checkout or the extracted `omanywhere.tar.gz` directories together.
+
+For a new desktop, `bin/omanywhere up desk` uses `omanywhere:dev` if you've
+built it. Otherwise it uses the version shipped with the launcher, even without
+Git metadata. To select a specific release even when you have a local build,
+run `bin/omanywhere up desk --release VERSION` with its full tag.
+
+The launcher downloads the digest with curl and checks the image signature
+with Cosign 3 against this project's release workflow and the requested version
+before pulling by digest. If verification fails, stop and check the version and
+your connection. The same SSH key and GPU options apply to both kinds of image.
+
+`status desk` shows the saved version and digest even when the desktop is stopped.
+While it's running, the `omarchy` line shows the installed version, including
+any upgrades. Starting the same desktop works offline. After `down`, `up` reuses
+the saved digest even if you've since built `omanywhere:dev` or updated the
+checkout. It verifies the signature again if the image needs downloading.
+
+Back up your home and any changes outside it before switching versions.
+Run `bin/omanywhere down desk` without `--purge`, then run `up` with the new
+or previous version. To switch back to a local build, use
+`OMANYWHERE_IMAGE=omanywhere:dev bin/omanywhere up desk`.
+
 ### `up` options
 
 These options apply when the container is made. `up` saves them in the config directory, so a
@@ -76,6 +125,7 @@ container, run `down NAME` and then `up NAME --option`.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `--release VERSION` | | Verify and use a published desktop. Conflicts with `OMANYWHERE_IMAGE`. |
 | `--gpu auto\|none\|nvidia\|dri\|dri:/dev/dri/cardN\|vkms` | `auto` | The DRM card the desktop runs on (see [CPU and GPU hosts](#cpu-and-gpu-hosts)). |
 | `--key FILE` | your ssh agent's keys | The public keys that may log in. `up` copies them to the config directory. With no key and no `--password`, `up` refuses. |
 | `--github USER` | | Instead of `--key`: the public keys GitHub publishes for USER at `https://github.com/USER.keys`. Whoever holds that account can log in, so `up` shows the keys' fingerprints and asks first. Without a terminal, add `--yes`. |
@@ -200,7 +250,7 @@ Every container gets these flags, from `lib/run-flags.bash`. The tests use the s
 
 - `--name omanywhere-NAME`, and `--hostname NAME`, so the shell prompt and the console show
   the name;
-- `--pull never`, because the image is local (`make image`) and is never pulled;
+- `--pull never`, because the launcher has already selected a local build or verified and fetched the release;
 - the two volumes, the keys file and, with a password, the password file (both read-only), and
   the device;
 - `-e OMANYWHERE_DRM_MASTER=allow`, with `--drm-master allow`;
@@ -246,18 +296,64 @@ containers made after that.
 
 ### Running the image without `omanywhere`
 
-To run the image some other way, such as from Compose, use the same flags. `up` runs the
-container much like this:
+Run these commands in the repo or extracted launcher directory. Both examples
+use the local `omanywhere:dev` image from `make image` by default. For a
+prebuilt image, first set the tag to one with a desktop release, then verify
+and pull it once in Bash. Leave `OMANYWHERE_IMAGE` set for subsequent commands.
+
+```bash
+tag=v4.6.3-r2
+project=https://github.com/cbyrd01/omanywhere
+digest=$(curl -qfsSL --proto '=https' --proto-redir '=https' "$project/releases/download/$tag/image.digest") &&
+  [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] &&
+  image="ghcr.io/cbyrd01/omanywhere@$digest" &&
+  cosign verify --certificate-identity "$project/.github/workflows/release.yml@refs/heads/main" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com -a "version=$tag" "$image" &&
+  docker pull "$image" && export OMANYWHERE_IMAGE="$image"
+```
+
+Stop if any check fails. To go back to a local build, run `unset OMANYWHERE_IMAGE`.
+The examples listen on localhost port 2222 and use `~/.ssh/id_ed25519.pub`.
+To change those defaults, set `OMANYWHERE_PORT` and `OMANYWHERE_SSH_KEY`
+to an unused port and the absolute path of a public key file. The default
+device is `/dev/dri` for AMD and Intel. On an NVIDIA host with CDI, run
+`export OMANYWHERE_DEVICE=nvidia.com/gpu=all` first. On CPU-only hosts,
+[create a vkms card](#setting-up-a-host) and set `OMANYWHERE_DEVICE` to
+that card's path. Give each desktop its own vkms card.
+
+#### Docker Compose
+
+The [Compose file](../compose.yaml) uses no host scripts. Start the desktop
+and wait for Docker's health check.
 
 ```sh
-docker run -d --tty --cgroupns=private --security-opt writable-cgroups=true \
-  --security-opt seccomp=lib/seccomp.json \
+docker compose up -d --wait
+docker compose port desk 22
+```
+
+Use `docker compose logs desk` to check startup. `docker compose down` keeps
+the home and state volumes. Adding `--volumes` deletes them.
+
+#### Docker run
+
+```sh
+docker run -dt --name omanywhere-desk --hostname desk --pull never \
+  --cgroupns=private --security-opt writable-cgroups=true \
+  --security-opt seccomp=./lib/seccomp.json \
   --tmpfs /run --tmpfs /run/lock --tmpfs /tmp --tmpfs /run/secrets:mode=0700 \
   --sysctl net.ipv4.tcp_notsent_lowat=131072 \
-  -v NAME-home:/home -v NAME-state:/var/lib/omanywhere \
-  -v ./authorized_keys:/run/secrets/authorized_keys:ro [-v ./password:/run/secrets/password:ro] \
-  -p 127.0.0.1:2222:22 [--device nvidia.com/gpu=all | --device /dev/dri] omanywhere:dev
+  --device "${OMANYWHERE_DEVICE:-/dev/dri}" -p "127.0.0.1:${OMANYWHERE_PORT:-2222}:22" \
+  -v omanywhere-desk-home:/home -v omanywhere-desk-state:/var/lib/omanywhere \
+  --mount "type=bind,source=${OMANYWHERE_SSH_KEY:-$HOME/.ssh/id_ed25519.pub},target=/run/secrets/authorized_keys,readonly" \
+  "${OMANYWHERE_IMAGE:-omanywhere:dev}"
 ```
+
+Use `docker stop omanywhere-desk` and `docker start omanywhere-desk` to
+stop and restart this container. With either method, try
+`ssh -p 2222 omarchy@127.0.0.1` once the container is healthy. For Gliff or
+Glifftop, add a Host block to `~/.ssh/config` with the same address, port and user.
+
+#### Container settings
 
 The `omanywhere` package (`package/omanywhere/`) makes the owner account at boot from these
 inputs (`package/omanywhere/owner` has the details):
@@ -371,7 +467,11 @@ sudo bin/omanywhere-host setup
 It lists what it will change and asks first (`--yes` skips the question), and run again it
 changes nothing that is already in place. It installs Docker and `make` from Arch's repositories
 and enables `docker.socket`. Installing a package means `pacman -Syu`, a full upgrade, because
-Arch doesn't support partial ones. Then it sets up the host's GPU:
+Arch doesn't support partial ones. For [prebuilt desktops](#using-a-published-image),
+install curl and Cosign separately. The cloud-init example builds locally and
+uses the copy of Cosign in the tools container.
+
+Host setup also configures the GPU.
 
 - **NVIDIA:** `nvidia-container-toolkit` and its CDI spec. It doesn't install the driver: install
   [Arch's NVIDIA driver](https://wiki.archlinux.org/title/NVIDIA) and reboot first, or setup

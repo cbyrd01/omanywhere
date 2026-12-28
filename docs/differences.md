@@ -14,16 +14,17 @@ on 2026-11-24.
   are [optional installs](../README.md#default-apps).
 - **One package of our own.** `omanywhere` adds only new files and drop-ins, and
   `pacman -Qkk omanywhere` finds none altered. None replaces a file another package owns.
-- **One file edited in place:** `/etc/pacman.conf` gets `DisableSandboxFilesystem`
+- **Neovim.** The image omits the cached `hackerman.nvim` plugin and its entries
+  in the default plugin list and lockfile. The Hackerman desktop theme remains available.
+- **Pacman.** `/etc/pacman.conf` gets `DisableSandboxFilesystem`
   ([Packages](#packages)). pacman has no drop-in directory.
 - **Everything else** that `pacman -Qkk` reports as changed (PAM, cups, ufw, plymouth, sddm,
   faillock, skel `.bashrc`, `/etc/passwd`) is changed by Omarchy's own `omarchy-apply-system`
   or first login, as on any Omarchy install.
 - **Units Omarchy enables but a container can't run** are skipped by a drop-in
   (`ConditionVirtualization=!container`), so the same package runs unchanged on a real machine.
-- **The patched image only** (`make image PATCHES=1`): gliff rebuilt with two fixes, and two
-  of Omarchy's shell files changed ([The patched image](#the-patched-image)). `make image`
-  has none of it.
+- The [optional wallpaper patch](#the-patched-image) changes two Omarchy shell
+  files when you run `make image PATCHES=1`.
 - **Workarounds** for upstream bugs, each meant to go once upstream fixes the cause (README
   rule 5):
   - pacman: `DisableSandboxFilesystem` ([Packages](#packages))
@@ -50,6 +51,7 @@ on 2026-11-24.
 | Change | From | Why |
 |---|---|---|
 | `omarchy` and its x86 defaults with Chromium in place of Google Chrome, omitting Obsidian and Superwhisper | Omarchy | Leave the three proprietary apps to the user. The build filters the output of `omarchy-pkg-defaults x86` without editing the package list. Reinstalling all upstream defaults can bring them back. |
+| `omarchy-nvim` without the cached `hackerman.nvim` checkout | Omarchy | The plugin has no license statement in the packaged revision. The build removes its Git checkout and edits `all-themes.lua` and `lazy-lock.json` in both config templates. Expect these differences in `pacman -Qkk omarchy-nvim`. A package update can restore the templates and cache. Existing home volumes are left alone. |
 | Arch packages come from Omarchy's stable mirror, as on Omarchy, and the build fails if any package is newer than its repository | Arch | The base image must match Omarchy's snapshot, which can lag Arch (Hyprland, for one). |
 | Omarchy's signing key imported from `image/keys/`, checked by sha256 and fingerprint | Arch | `SigLevel` stays `Required DatabaseOptional`. |
 | `DisableSandboxFilesystem` added to `/etc/pacman.conf`, and put back by a hook in the owner's `~/.config/omarchy/hooks/pre-refresh-pacman.d/` when `omarchy-refresh-pacman` or `omarchy-channel-set` rewrite the file | Omarchy | **Workaround.** pacman's download sandbox applies Landlock before it sets `no_new_privs`, which the kernel refuses to root without `CAP_SYS_ADMIN`. Arch's official image sets the same line. Signature checks are unaffected. The owner may remove the hook. |
@@ -148,6 +150,5 @@ Only in `make image PATCHES=1`: upstream fixes Omarchy hasn't released yet
 
 | Change | From | Why |
 |---|---|---|
-| `gliff 0.5.2-1.1` replaces Omarchy's `0.5.2-1`: the same release, built by gliff's own `PKGBUILD` with omacom/gliff#92 | Omarchy | gliff 0.5.2's headless output loses its mode on a config reload. pacman owns the files, and Omarchy's next gliff release replaces it. |
 | `/usr/share/omarchy/shell/Ui/BackgroundMedia.qml` and `shell/plugins/background/Background.qml` edited in place: `retainWhileLoading` on the desktop background (omacom/omarchy#14084, in part) | Omarchy | The wallpaper goes black for about 0.2 s on each change of size or scale. `pacman -Qkk omarchy` lists both files as modified. |
 | `/usr/share/omanywhere/patches`, a copy of `patches/` | Omanywhere | What the image carries, for `bin/omanywhere status` and `tests/boot.sh`. |

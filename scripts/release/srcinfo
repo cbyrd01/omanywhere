@@ -1,0 +1,30 @@
+#!/bin/bash
+# For recipes without .SRCINFO, only after checking their PKGBUILDs.
+# makepkg sources a shell script. Give each invocation a throwaway, offline
+# container, an empty temporary directory, and no host mounts.
+set -euo pipefail
+cd "${1:?usage: scripts/release/srcinfo CACHE}"
+id=$(docker image inspect --format '{{.Id}}' "${IMAGE:?set IMAGE}")
+mkdir -p srcinfo
+failed=0
+while IFS=$'\t' read -r base hash archive file; do
+  [[ $hash =~ ^[0-9a-f]{64}$ && $file == "recipes/$hash.tar.gz" && $base =~ ^[a-zA-Z0-9@_+./-]+$ ]] || exit 1
+  [[ ! -e srcinfo/$hash ]] || continue
+  printf '%s  %s\n' "$archive" "$file" | sha256sum -c --status
+  if docker run --pull never --rm --no-healthcheck -i --network none --read-only --user 65534:65534 \
+    --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m \
+    --tmpfs /tmp:size=128m --entrypoint timeout "$id" 30 bash -ec '
+      export HOME=/tmp
+      cd /tmp
+      bsdtar -xzf -
+      cd "/tmp/$1"
+      printf "%s  PKGBUILD\n" "$2" | sha256sum -c --status
+      exec makepkg --printsrcinfo
+    ' bash "$base" "$hash" <"$file" >"srcinfo/$hash.tmp"; then
+    mv "srcinfo/$hash.tmp" "srcinfo/$hash"
+  else
+    echo "no .SRCINFO for $base" >&2
+    failed=1
+  fi
+done <needs-srcinfo.tsv
+exit "$failed"

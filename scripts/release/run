@@ -1,0 +1,56 @@
+#!/bin/bash
+# The release process fills in the version and archive checksum. Keep the
+# invocation in the last block so Bash has to read the whole installer first.
+set -euo pipefail
+
+version='@VERSION@'
+checksum='@SHA256@'
+
+fail() {
+  echo "omanywhere: $*" >&2
+  exit 1
+}
+
+install_launcher() (
+  umask 077
+  local root=$HOME/.local/share/omanywhere bin=$HOME/.local/bin
+  local link=$bin/omanywhere dest=$root/$version tmp old
+  [[ $checksum =~ ^[0-9a-f]{64}$ ]] || fail "use the run asset from a published release"
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "use a Linux x86-64 Docker host"
+  if [[ -L $link ]]; then
+    old=$(readlink "$link")
+    [[ $old == "$root"/v*/bin/omanywhere ]] || fail "refusing to replace $link"
+  elif [[ -e $link ]]; then
+    fail "refusing to replace $link"
+  fi
+  mkdir -p "$root" "$bin"
+  tmp=$(mktemp -d "$root/.install.XXXXXXXX")
+  trap 'rm -rf -- "$tmp"' EXIT
+  cd "$tmp"
+  curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 120 \
+    -o launcher.tar.gz "https://github.com/cbyrd01/omanywhere/releases/download/$version/omanywhere.tar.gz"
+  printf '%s  launcher.tar.gz\n' "$checksum" | sha256sum -c --status - ||
+    fail "launcher checksum mismatch for $version"
+  tar -xzf launcher.tar.gz
+  [[ -x omanywhere/bin/omanywhere ]] || fail "missing launcher"
+  if [[ -e $dest || -L $dest ]]; then
+    if [[ -L $dest ]] || ! diff -qr --no-dereference omanywhere "$dest" >/dev/null; then
+      fail "existing files in $dest differ from the release"
+    fi
+  else
+    mv -T omanywhere "$dest"
+  fi
+  ln -s "$dest/bin/omanywhere" new-link
+  mv -Tf new-link "$link"
+  echo "Omanywhere $version installed at $link" >&2
+)
+
+{
+  install_launcher
+  if (( $# == 0 )); then set -- up desk; fi
+  # The pipe carries the script. Read any login confirmation from the terminal.
+  if ( : </dev/tty ) 2>/dev/null; then
+    exec "$HOME/.local/bin/omanywhere" "$@" </dev/tty
+  fi
+  exec "$HOME/.local/bin/omanywhere" "$@" </dev/null
+}

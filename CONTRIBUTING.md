@@ -63,3 +63,5 @@ include the results of the legs that need a device:
 doesn't update it. Bump it by hand: set the new tag and digest, keep its date at or before
 Omarchy's stable snapshot (the Containerfile's comment says why), then run `make verify-base`
 to check its signature before `make image`.
+
+For a stock image release, see [Collecting sources](docs/source-collection.md).

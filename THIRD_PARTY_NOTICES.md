@@ -37,16 +37,6 @@ License: GPL-3.0-or-later, as that package declares
 [image/keys/README.md](image/keys/README.md) says where the files were taken from and how they
 are checked.
 
-## `patches/gliff/*.patch`
-
-Changes to [gliff](https://github.com/omacom/gliff) from its open pull request
-[omacom/gliff#92](https://github.com/omacom/gliff/pull/92) by wynandt, Omabot and Omarchybot,
-rebased onto gliff 0.5.2. Each file's header names its pull request and the commit it was
-taken from.
-
-- Copyright (c) 2026 Kevin McConnell, as gliff's `LICENSE`, and the pull requests' authors.
-- License: MIT, as gliff's.
-
 ## `patches/omarchy/*.patch`
 
 Changes to [Omarchy](https://github.com/omacom/omarchy)'s shell, after
@@ -55,9 +45,11 @@ Omarchy's files as context. License: MIT, as Omarchy's.
 
 ## The image
 
-`make image` builds from Arch Linux's official image and installs Arch's and Omarchy's
-packages unmodified. `make image PATCHES=1` also builds gliff from its source with
-`patches/gliff`, and patches two of Omarchy's files with `patches/omarchy`. Each package keeps its own license, found under `/usr/share/licenses` in
-the image. This repository redistributes none of them.
+Omanywhere builds from Arch Linux's official image and installs packages from
+Arch and Omarchy. Each package keeps its own license. Look in
+`/usr/share/licenses` inside the desktop and see the [default app changes](README.md#default-apps),
+including the optional Hackerman plugin for Neovim. A local build with
+`PATCHES=1` also applies the wallpaper patch in `patches/omarchy`.
 
-Publishing a built image would add the obligation to offer the source of its GPL packages.
+For a prebuilt desktop, follow **Sources and notices** on its GitHub release
+to find the package inventory, build instructions, sources and additional notices.

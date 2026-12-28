@@ -9,8 +9,7 @@
 # leftover ships.
 #
 # make image PATCHES=1 (--build-arg ROOT=patched) builds the patched image
-# instead: the system stage plus the upstream fixes in patches/ (the gliff and
-# patched stages; patches/README.md). The stock build never runs those stages.
+# with the Omarchy shell patch in patches/ (patches/README.md).
 
 # Arch Linux's official image, pinned by digest; both build stages start from
 # it. `make verify-base` checks its cosign signature, and reads the ref from
@@ -50,58 +49,6 @@ RUN --mount=type=bind,source=package/omanywhere,target=/run/omanywhere-src \
     chown -R nobody:nobody /build && \
     cd /build && \
     runuser -u nobody -- env PKGDEST=/out makepkg --nodeps --noconfirm
-
-# gliff with the patches in patches/gliff, for the patched image only. The
-# release archive of the version Omarchy ships, checked against the sum in
-# patches/gliff/target, patched with no fuzz, and built by gliff's own
-# pkgbuild/PKGBUILD, as Omarchy's package is, with pkgrel 1.1 so that pacman
-# tells it from Omarchy's own (pkgrel 1). Rust and the libraries come from Omarchy's
-# stable mirror of Arch. The crates come from crates.io, checked against
-# gliff's Cargo.lock, in a step of their own: the next step, which compiles,
-# runs the patched crates' tests and packages gliff, has no network. makepkg
-# and cargo run as nobody.
-FROM $BASE_IMAGE AS gliff
-
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-
-RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
-    --mount=type=bind,source=patches/gliff,target=/run/patches \
-    echo 'Server = https://stable-mirror.omarchy.org/$repo/os/$arch' >/etc/pacman.d/mirrorlist && \
-    pacman-key --init && \
-    pacman-key --populate archlinux && \
-    pacman -Syu --noconfirm --needed base-devel rust && \
-    . /run/patches/target && \
-    curl -fsSL --retry 3 -o /tmp/gliff.tar.gz "$archive" && \
-    echo "$sha256  /tmp/gliff.tar.gz" | sha256sum --strict -c && \
-    install -d /build/gliff /build/cargo /out && \
-    tar -xzf /tmp/gliff.tar.gz -C /build/gliff --strip-components=1 && \
-    rm /tmp/gliff.tar.gz && \
-    for patch in /run/patches/*.patch; do \
-      patch -d /build/gliff -p1 --fuzz=0 --forward --no-backup-if-mismatch <"$patch"; \
-    done && \
-    cd /build/gliff/pkgbuild && \
-    version=${package#gliff } && \
-    cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1) && \
-    test "$cargo_version-$(sed -n 's/^pkgrel=//p' PKGBUILD)" = "$version" && \
-    sed -i "s/^pkgrel=.*/pkgrel=${version##*-}.1/" PKGBUILD && \
-    chown -R nobody:nobody /build /out && \
-    deps=$(runuser -u nobody -- makepkg --printsrcinfo | \
-      sed -n 's/^\t\(make\)\{0,1\}depends = //p' | sed 's/[<>=].*//; s/^cargo$/rust/') && \
-    test -n "$deps" && \
-    pacman -S --noconfirm --needed $deps && \
-    cd /build/gliff && \
-    runuser -u nobody -- env CARGO_HOME=/build/cargo cargo fetch --locked
-
-RUN --network=none \
-    --mount=type=bind,source=patches/gliff,target=/run/patches \
-    . /run/patches/target && \
-    cd /build/gliff && \
-    tests=() && for crate in $tested; do tests+=(-p "$crate"); done && \
-    runuser -u nobody -- env CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true \
-      cargo test --release --locked "${tests[@]}" && \
-    cd pkgbuild && \
-    runuser -u nobody -- env CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true PKGDEST=/out \
-      PACKAGER='Omanywhere patched build (patches/gliff)' makepkg --nodeps --noconfirm
 
 FROM $BASE_IMAGE AS system
 
@@ -210,31 +157,18 @@ RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
     --mount=type=bind,from=package,source=/out,target=/run/omanywhere-pkg \
     pacman -U --noconfirm /run/omanywhere-pkg/omanywhere-*.pkg.tar.zst
 
-# The patched image: the stock system, with the gliff built above and
-# Omarchy's shell patched in place under /usr/share/omarchy, with no fuzz.
-# Omarchy's plugin registry lets no user plugin stand in for a first-party one,
-# and rebuilding the whole omarchy package for a two-line change would replace
-# Omarchy's signed package with ours. Each part first checks that Omarchy
-# ships the version its patches were made for, and fails otherwise
-# (patches/README.md says what to do then). The image keeps a copy of
-# patches/ in /usr/share/omanywhere/patches, which bin/omanywhere status and
-# tests/boot.sh read.
+# Apply the wallpaper fix to the signed Omarchy package in place. A user
+# plugin can't replace a first-party plugin. Keep the patch for status and
+# the boot test, and fail if the installed version has changed.
 FROM system AS patched
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
-    --mount=type=bind,source=patches,target=/run/patches \
-    --mount=type=bind,from=gliff,source=/out,target=/run/gliff-pkg \
-    check() { \
-      . "/run/patches/$1/target"; \
-      local installed; installed=$(pacman -Q "$1"); \
-      [ "$installed" = "$package" ] || \
-        { echo "Omarchy ships $installed, and patches/$1 is for $package (patches/README.md)"; exit 1; }; \
-    } && \
-    check gliff && \
-    pacman -U --noconfirm /run/gliff-pkg/gliff-*.pkg.tar.zst && \
-    check omarchy && \
+RUN --mount=type=bind,source=patches,target=/run/patches \
+    . /run/patches/omarchy/target && \
+    installed=$(pacman -Q omarchy) && \
+    { [ "$installed" = "$package" ] || \
+      { echo "Omarchy ships $installed, and patches/omarchy is for $package (patches/README.md)"; exit 1; }; } && \
     for patch in /run/patches/omarchy/*.patch; do \
       patch -d /usr/share/omarchy -p1 --fuzz=0 --forward --no-backup-if-mismatch <"$patch"; \
     done && \
@@ -243,6 +177,42 @@ RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked \
 FROM $ROOT AS root
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+# omarchy-nvim caches a separate Git checkout of hackerman.nvim without a
+# license. Omit it before the final scratch copy. Drop the eager install
+# from both config templates so opening Neovim offline won't trigger a clone.
+# Omarchy's Hackerman desktop theme keeps its on-demand Neovim spec.
+RUN python - <<'PY'
+import json
+from pathlib import Path
+import re
+import shutil
+
+plugin = "hackerman.nvim"
+for data in (Path("/etc/skel/.local/share/nvim"), Path("/usr/share/omarchy-nvim/data")):
+    checkout = data / "lazy" / plugin
+    if checkout.exists():
+        shutil.rmtree(checkout)
+for config in (Path("/etc/skel/.config/nvim"), Path("/usr/share/omarchy-nvim/config")):
+    themes = config / "lua/plugins/all-themes.lua"
+    if themes.exists():
+        original = themes.read_text()
+        filtered = re.sub(r'(?m)^[ \t]*\{\s*"bjarneo/hackerman\.nvim",[^{}]*\},[ \t]*\n', '', original)
+        if plugin in filtered:
+            raise SystemExit(f"Review changed plugin spec in {themes}")
+        if filtered != original:
+            themes.write_text(filtered)
+    lock = config / "lazy-lock.json"
+    if lock.exists():
+        original = lock.read_text()
+        pins = json.loads(original)
+        if plugin in pins:
+            del pins[plugin]
+            filtered = re.sub(r'(?m)^[ \t]*"hackerman\.nvim":.*,\n', '', original)
+            if json.loads(filtered) != pins:
+                raise SystemExit(f"Review changed lockfile in {lock}")
+            lock.write_text(filtered)
+PY
 
 # Seal: nothing that belongs to one machine. (The package cache was a cache
 # mount, so the image has none; tests/boot.sh checks.)

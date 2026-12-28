@@ -6,7 +6,7 @@ TOOLS = docker run --rm --network none -v "$(CURDIR):$(CURDIR):ro" \
 	-v "$(GIT_COMMON_DIR):$(GIT_COMMON_DIR):ro" -w "$(CURDIR)" $(TOOLS_IMAGE)
 
 .PHONY: lint tools shellcheck secrets secrets-staged hooks verify-base image test test-boot test-owner \
-	test-session-logic test-cli test-desktop test-desktop-vm test-gliff test-gliff-vm test-host-vm
+	test-release test-session-logic test-cli test-desktop test-desktop-vm test-gliff test-gliff-vm test-host-vm
 
 lint: shellcheck secrets
 
@@ -15,7 +15,7 @@ tools:
 
 # Every tracked file whose first line is a sh, bash, dash or ksh shebang.
 shellcheck: tools
-	$(TOOLS) sh -c "git ls-files -z | xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k)?sh([ \t]|\$$)/ { print FILENAME } { nextfile }' | xargs -r shellcheck"
+	$(TOOLS) sh -c "git ls-files -z | xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k)?sh([ \t]|\$$)/ { print FILENAME } { nextfile }' | xargs -r shellcheck lib/release.bash lib/run-flags.bash"
 
 secrets-staged: GITLEAKS_ARGS = --staged
 secrets secrets-staged: tools
@@ -46,7 +46,15 @@ image: verify-base
 
 # The legs that need no device. The desktop's and gliff's legs need a card or
 # /dev/kvm: test-desktop, test-desktop-vm, test-gliff and test-gliff-vm.
-test: test-session-logic test-boot test-owner test-cli
+test: test-session-logic test-boot test-owner test-cli test-release
+
+# The offline installer test runs a fixture launcher from the temporary filesystem.
+test-release: image
+	tests/release-cli.sh
+	docker run --rm --pull never --network none --read-only --tmpfs /tmp:exec,nosuid,nodev \
+		-v "$(CURDIR)/scripts/release:/repo/scripts/release:ro" \
+		-v "$(CURDIR)/tests/release.py:/repo/tests/release.py:ro" \
+		--entrypoint python $(IMAGE) -B /repo/tests/release.py
 
 # The desktop session's decisions, with no device (the image's Lua runs the
 # monitor rules).
