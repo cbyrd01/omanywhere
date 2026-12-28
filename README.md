@@ -11,8 +11,10 @@ or even a GPU. The image uses Omarchy's packages with a few [changes to the defa
 ## Quick start
 
 Omanywhere is experimental. You'll need a Linux x86-64 host with Docker 29 or
-newer, curl, Cosign 3 and a key in your SSH agent. Allow about 12 GB for the
-desktop. These commands assume a [supported GPU](docs/usage.md#cpu-and-gpu-hosts).
+newer and a key in your SSH agent. To download a prebuilt desktop, install
+curl and [Cosign 3](docs/usage.md#using-a-published-image) on the host.
+Allow about 12 GB for the desktop. These commands assume a
+[supported GPU](docs/usage.md#cpu-and-gpu-hosts).
 For CPU-only servers or a different SSH key, see [other hosts and SSH keys](#other-hosts-and-ssh-keys).
 
 > **Before the first container release**, [build from source](#build-from-source).
@@ -65,7 +67,8 @@ you can [connect through the host](docs/usage.md#ssh) without opening another po
 ### Build from source
 
 With Git, `make` and about 30 GB free, you can build and start a desktop in one go.
-The build verifies the Arch base image using the project's tools container.
+The build verifies the Arch base image using Cosign in the project's tools
+container, so you can skip installing Cosign on the host.
 
 ```sh
 git clone https://github.com/cbyrd01/omanywhere.git && cd omanywhere && make image && bin/omanywhere up desk

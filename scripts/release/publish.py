@@ -20,7 +20,16 @@ def check_tag(ref, digest):
     result = subprocess.run(cmd, capture_output=True)
     if result.returncode:
         message = result.stderr.decode()
-        if ref + ': not found' in message or 'MANIFEST_UNKNOWN' in message or '404 Not Found' in message:
+        # A proxy, authentication service or unrelated request can also return
+        # 404. Only a missing manifest for this exact tag permits a push.
+        repository, tag = ref.rsplit(':', 1)
+        host, path = repository.split('/', 1)
+        manifest = f'https://{host}/v2/{path}/manifests/{tag}'
+        error = message.strip().removeprefix('ERROR: ')
+        if error == f'{ref}: not found' or error in {
+            f'unexpected status from {method} request to {manifest}: 404 Not Found'
+            for method in ('HEAD', 'GET')
+        }:
             return False
         raise RuntimeError(message)
     if digest not in {'sha256:' + hashlib.sha256(raw).hexdigest()

@@ -14,7 +14,8 @@ published version.
 
 Set `default_release` in `lib/release.bash` to that tag and commit the change
 before building. The launcher uses it for a fresh clone or ZIP download when
-there's no local build. From a clean checkout of that commit, follow
+there's no local build. Merge the reviewed changes and start from a clean
+checkout of the resulting commit on main. Follow
 [the stock build](source-collection.md#capture-one-build) through
 `make image FRESH=1`, leaving PATCHES unset. Before running the inventory,
 label the image. This checks the tag against the launcher and `pacman -Q omarchy`.
@@ -84,9 +85,9 @@ are locked.
 
 ## When authorized to publish
 
-1. Put the reviewed commit on main. A merge that changes its ID needs a new
-   candidate. Protect the release environment, limit deployments to main and
-   require approval. Configure its `RELEASE_ROOT` variable as the **absolute**
+1. Confirm main still points to the reviewed commit. A merge that changes its
+   ID needs a new candidate. Protect the release environment, limit deployments
+   to main and require approval. Configure its `RELEASE_ROOT` variable as the **absolute**
    parent of the version directory, outside the Actions checkout.
 2. Provide an isolated, disposable Linux x64 runner with the `omanywhere-release`
    label, the reviewed files and both exact image IDs in its Docker store.

@@ -86,6 +86,12 @@ made again from the same image (see [Setting up a host](#setting-up-a-host)).
 
 ### Using a published image
 
+The launcher uses curl and Cosign 3 on the Docker host. On Arch Linux, run
+`sudo pacman -Syu --needed curl cosign` for a full upgrade and both packages.
+On other distributions, follow the
+[Cosign installation guide](https://docs.sigstore.dev/cosign/system_config/installation/).
+Check `cosign version` before the first download.
+
 Look for a desktop image and an `image.digest` download on the
 [release page](https://github.com/cbyrd01/omanywhere/releases). Keep the
 checkout or the extracted `omanywhere.tar.gz` directories together.
@@ -461,7 +467,11 @@ sudo bin/omanywhere-host setup
 It lists what it will change and asks first (`--yes` skips the question), and run again it
 changes nothing that is already in place. It installs Docker and `make` from Arch's repositories
 and enables `docker.socket`. Installing a package means `pacman -Syu`, a full upgrade, because
-Arch doesn't support partial ones. Then it sets up the host's GPU:
+Arch doesn't support partial ones. For [prebuilt desktops](#using-a-published-image),
+install curl and Cosign separately. The cloud-init example builds locally and
+uses the copy of Cosign in the tools container.
+
+Host setup also configures the GPU.
 
 - **NVIDIA:** `nvidia-container-toolkit` and its CDI spec. It doesn't install the driver: install
   [Arch's NVIDIA driver](https://wiki.archlinux.org/title/NVIDIA) and reboot first, or setup

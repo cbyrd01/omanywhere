@@ -139,9 +139,19 @@ cp "$HOME/launcher.tar.gz" launcher.tar.gz
             self.assertTrue(publish.check_tag('repo:tag', 'sha256:' + CHECK))
             with self.assertRaises(ValueError):
                 publish.check_tag('repo:tag', 'sha256:' + '0' * 64)
-            run.return_value = subprocess.CompletedProcess([], 1, b'', b'access denied')
-            with self.assertRaises(RuntimeError):
-                publish.check_tag('repo:tag', CHECK)
+
+    def test_only_missing_target_manifest_allows_a_push(self):
+        ref = 'ghcr.io/owner/image:v1'
+        missing = b'ERROR: unexpected status from HEAD request to https://ghcr.io/v2/owner/image/manifests/v1: 404 Not Found'
+        with patch('publish.subprocess.run') as run:
+            for error in (missing, f'ERROR: {ref}: not found\n'.encode()):
+                run.return_value = subprocess.CompletedProcess([], 1, b'', error)
+                self.assertFalse(publish.check_tag(ref, CHECK))
+            for error in (b'access denied', b'404 Not Found', b'MANIFEST_UNKNOWN',
+                          missing.replace(b'/v1:', b'/v2:'), b'ERROR: other: not found'):
+                run.return_value = subprocess.CompletedProcess([], 1, b'', error)
+                with self.assertRaises(RuntimeError):
+                    publish.check_tag(ref, CHECK)
 
     def test_source_first(self):
         data = dict(tag=self.tag, revision='head', image='desktop', source='sources')
