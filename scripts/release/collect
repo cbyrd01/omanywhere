@@ -1,0 +1,28 @@
+#!/bin/bash
+# Resume a private collection. WORK/capture is immutable, the rest is a cache.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=${1:?usage: scripts/release/collect WORK [inputs.py options]}
+shift
+work=$(cd "$work" && pwd)
+IMAGE=$(docker image inspect --format '{{.Id}}' "${IMAGE:?set IMAGE to the stock image used for capture}")
+export IMAGE
+run=(docker run --rm --init --no-healthcheck --pull never --user "$(id -u):$(id -g)"
+  --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp
+  --mount "type=bind,source=$PWD/scripts/release,target=/scripts,readonly"
+  --mount "type=bind,source=$work,target=/work"
+  --mount "type=bind,source=$work/capture,target=/work/capture,readonly"
+  -w /work --entrypoint python "$IMAGE" -B)
+"${run[@]}" -c 'import json,sys
+if json.load(open("capture/inventory.json"))["image"] != sys.argv[1]:
+    sys.exit("capture belongs to another image")' "$IMAGE"
+
+# Preserve partial results and report gaps, but never mistake a crashed step
+# for an incomplete report from a prior run.
+partial=0
+"${run[@]}" /scripts/recipes.py capture . || { [[ $? == 3 ]] || exit 1; partial=1; }
+scripts/release/srcinfo "$work" || exit 1
+"${run[@]}" /scripts/sourceballs.py capture . || { [[ $? == 3 ]] || exit 1; partial=1; }
+"${run[@]}" /scripts/inputs.py capture . "$@" || { [[ $? == 3 ]] || exit 1; partial=1; }
+"${run[@]}" /scripts/report.py .
+exit "$partial"

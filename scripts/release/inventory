@@ -1,0 +1,17 @@
+#!/bin/bash
+# Capture evidence from a stock image already built by this checkout.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+image=${IMAGE:?set IMAGE to a fresh stock build}
+dest=${1:?usage: scripts/release/inventory NEW_DIRECTORY}
+id=$(docker image inspect --format '{{.Id}}' "$image")
+revision=$(git rev-parse HEAD)
+changes=$(git status --porcelain --untracked-files=all -- image package LICENSE .dockerignore Makefile)
+[[ -z $changes ]] || { echo "uncommitted image inputs" >&2; exit 1; }
+mkdir -p "$(dirname "$dest")"
+mkdir "$dest"
+dest=$(cd "$dest" && pwd)
+git archive --prefix=omanywhere/ --format=tar.gz "$revision" >"$dest/omanywhere.tar.gz"
+docker run --pull never --rm --no-healthcheck -i --entrypoint python \
+  --mount "type=bind,source=$dest,target=/evidence" \
+  "$id" - "$id" "$revision" "$(id -u)" "$(id -g)" <scripts/release/inventory.py
