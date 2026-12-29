@@ -72,7 +72,7 @@ def publish(root, data, anonymous):
 
 def main():
     required = dict(GITHUB_REPOSITORY=GITHUB, GITHUB_WORKFLOW_REF=WORKFLOW,
-                    GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_ACTOR='cbyrd01',
+                    RUNNER_ENVIRONMENT='github-hosted', GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_ACTOR='cbyrd01',
                     GITHUB_REF='refs/heads/main', GITHUB_ACTIONS='true')
     if any(os.environ.get(k) != v for k, v in required.items()):
         raise SystemExit('Use the protected release workflow')

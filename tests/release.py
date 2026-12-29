@@ -25,6 +25,7 @@ import recover
 import reuse
 import stable
 import hosted
+import transfer
 
 CHECK = hashlib.sha256(b'payload').hexdigest()
 BASE = dict(base='libexample', version='1:2-3')
@@ -39,6 +40,74 @@ SRCINFO = f"""pkgbase = libexample
     source_aarch64 = ignored
 pkgname = example
 """
+
+
+class TransferTests(unittest.TestCase):
+    def test_require_exact_private_draft(self):
+        info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
+                    assets=[dict(id=i, state='uploaded', size=1, name=f'part-{i:03d}') for i in [1, 0]])
+        self.assertEqual([a['id'] for a in transfer.parts(info, CHECK, 'head')], [0, 1])
+        for bad in [dict(draft=False), dict(tag_name='release'), dict(target_commitish='old'),
+                    dict(assets=[]), dict(assets=info['assets'][:1]), dict(assets=info['assets'] * 2),
+                    dict(assets=[dict(info['assets'][1], size=transfer.CHUNK + 1)])]:
+            with self.assertRaises(ValueError):
+                transfer.parts(info | bad, CHECK, 'head')
+
+    def test_only_expected_regular_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / 'archive'
+            for i, extra in enumerate([None, '../unsafe', 'password', 'run', 'link']):
+                out = Path(tmp) / str(i)
+                out.mkdir()
+                with tarfile.open(archive, 'w') as tar:
+                    for name in (*transfer.CONTENTS, extra):
+                        if not name:
+                            continue
+                        member = tarfile.TarInfo(name if name != 'link' else 'desktop.tar')
+                        if name == 'link':
+                            member.type = tarfile.SYMTYPE
+                            member.linkname = '/tmp'
+                        else:
+                            member.size = len(b'payload')
+                        tar.addfile(member, io.BytesIO(b'payload'))
+                if extra:
+                    with self.assertRaises(ValueError):
+                        transfer.extract(archive, out, CHECK)
+                else:
+                    transfer.extract(archive, out, CHECK)
+                    self.assertEqual({f.name for f in out.iterdir()}, set(transfer.CONTENTS))
+            self.assertFalse((Path(tmp) / 'unsafe').exists())
+
+    def test_receive_orders_chunks_and_keeps_password_out_of_gh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(TRANSFER_PASSWORD=CHECK, TRANSFER_DRAFT='42', GITHUB_SHA='head',
+                       TRANSFER_SHA256=CHECK, REVIEWED_SHA256=CHECK,
+                       RELEASE_ROOT=tmp, RELEASE_VERSION='v4.6.3-r2')
+            info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
+                        assets=[dict(id=i, state='uploaded', size=1, name=f'part-{i:03d}') for i in [1, 0]])
+
+            def chunk(cmd, stdout, check):
+                self.assertNotIn('TRANSFER_PASSWORD', os.environ)
+                stdout.write(cmd[2].split('/')[-1].encode())
+
+            def restore(path, root, password, *args):
+                self.assertEqual(password, CHECK)
+                self.assertEqual(path.read_bytes(), b'01')
+                self.assertEqual(root, Path(tmp) / 'v4.6.3-r2')
+
+            with (patch.dict(os.environ, env), patch('transfer.subprocess.run', side_effect=chunk),
+                  patch('transfer.subprocess.check_output', return_value=json.dumps(info)),
+                  patch('transfer.restore', side_effect=restore) as receive):
+                transfer.receive()
+                receive.assert_called_once()
+
+    def test_wrong_ciphertext_never_decrypted(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('transfer.crypt') as crypt:
+            encrypted = Path(tmp) / 'encrypted'
+            encrypted.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'transfer checksum'):
+                transfer.restore(encrypted, Path(tmp), CHECK, CHECK, CHECK, 'head')
+            crypt.assert_not_called()
 
 
 class HostedTests(unittest.TestCase):

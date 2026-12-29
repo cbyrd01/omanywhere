@@ -1,7 +1,7 @@
 # Preparing a desktop release
 
 GitHub Actions builds and attests the desktop. Review its sources privately.
-Only **Publish reviewed desktop** can push images or create a GitHub release.
+Only **Publish reviewed desktop** can push images or publish the release.
 On the review host, keep the checkout, Docker image store
 and private evidence together. Reserve space for two images, the source cache,
 a copy for packaging and Docker's build cache. Use Linux x86-64, Docker 29+
@@ -49,7 +49,7 @@ gpg --armor --export "$fingerprint" | gh variable set OMANYWHERE_BUILD_RECIPIENT
 ```
 
 Back up the key securely and rotate it before expiry. Keep the private key
-off GitHub and the publication host. Anyone with repository variable write
+off GitHub. The separate transfer to the publication runner uses a fresh one-time password. Anyone with repository variable write
 access can change the recipient for future builds. Compare the fingerprint
 in the build log with your key before accepting the result.
 
@@ -140,6 +140,13 @@ Keep the cache private. In `$work/selection.json`, supply these fields.
 | `omit` | Reviewed SHA-256 values of inputs to leave out of the download |
 | `additions` | Objects with `base`, `kind` (source or notice), unique flat `name` and `sha256` for files in `$work/additions/`. For a replacement source, set `replaces` to the original input name. |
 
+For Pi use the upstream release source archive with the generated provider
+data. Check its contents against the matching Git tag. Include the WebKit
+build inputs from Bun's pinned revision, including `Tools/CMakeLists.txt`
+and `Tools/TestWebKitAPI`. Keep the overlay engine source, license and the
+verified compiler version in the build instructions. Recheck these inputs
+when Pi changes.
+
 Review bundled components, build-time downloads, patches, rebuild and relink
 materials and required credits. Check each omission and replacement. A generated
 index or successful test cannot establish distribution rights.
@@ -171,32 +178,63 @@ enabled in the repository settings. Use a current GitHub CLI that stages all
 assets in a draft before publishing. After publication, the assets and tag
 are locked.
 
+## Transfer to the hosted runner
+
+After private review, package the exact two images and candidate files on
+the review host. The command rechecks the candidate and desktop attestation.
+Use a new directory on a private disk outside the checkout, with at least
+four times the combined size of the Docker archives free.
+
+```sh
+transfer=$base/transfer
+python3 -B scripts/release/transfer.py pack "$dest" "$transfer" "$review"
+```
+
+Keep the two printed checksums for dispatch. Only the encrypted `part-*`
+files go in a temporary draft. Each is at most 1 GiB to fit [GitHub's asset
+limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
+The one-time password is separate. Never upload the transfer directory or
+the desktop build's private key. Keep the review host read-only on GitHub.
+Use a trusted maintainer machine with a private copy of the transfer and
+the same checkout for the following commands.
+
+```sh
+repo=cbyrd01/omanywhere
+digest=$(cat "$transfer/digest")
+draft=transfer-$digest
+gh release create "$draft" --repo "$repo" --draft --target "$(git rev-parse HEAD)" \
+  --title 'Encrypted transfer (never publish)' --notes 'Delete after verification.' \
+  "$transfer"/part-*
+gh release view "$draft" --repo "$repo" --json databaseId --jq .databaseId
+gh secret set OMANYWHERE_TRANSFER_PASSWORD --repo "$repo" --env release < "$transfer/password"
+```
+
+Keep one transfer active at a time. The release environment must require
+review, restrict deployments to main and disallow administrator bypass.
+For a solo maintainer allow self-review. Confirm that the draft targets the
+reviewed main commit. A new commit requires a new candidate.
+
 ## When authorized to publish
 
-1. Confirm main still points to the reviewed commit. A merge that changes its
-   ID needs a new candidate. Protect the release environment, limit deployments
-   to main and require approval. For a solo maintainer, allow self-review
-   and disable administrator bypass. Check the dispatch commit, version and
-   checksum before approving the environment job. Configure its
-   `RELEASE_ROOT` variable as the **absolute**
-   parent of the version directory, outside the Actions checkout.
-2. Provide an isolated, disposable Linux x64 runner with the `omanywhere-release`
-   label, the reviewed files and both exact image IDs in its Docker store.
-   Restrict it to this workflow on main. Keep it isolated from PR jobs, personal
-   machines and the private collection cache. Install Buildx, Cosign 3, Python
-   and the GitHub CLI. Use an empty credential store with no registry helpers.
-3. The owner dispatches the workflow on main with the version, independently
-   reviewed candidate checksum and explicit approval. The job verifies the
-   checkout, hosted build attestation, image labels, assets and extracted
-   source files before logging in.
-   It signs and checks the source first. A new GHCR package may initially be
-   private. If anonymous verification stops there, check the source package,
-   make it public when authorized and retry the same candidate. A different
-   digest or existing Git tag stops publication. Inspect partial failures
-   before retrying, including drafts in GitHub Releases.
-4. [Verify the launcher attestation](../SECURITY.md#verify-the-launcher) and
-   verify both image downloads from an empty, signed-out Docker host. Follow the
-   generated source instructions, launch the desktop using the release notes,
-   and check SSH and Gliff. Update the README quick start and announcement
-   only after that succeeds. For a regression, recommend the previous version
-   and prepare a new revision. Preserve the earlier tags and source downloads.
+1. Dispatch **Publish reviewed desktop** on main with the exact version, the
+   candidate checksum, the draft's numeric ID and the encrypted transfer
+   checksum. Check the approval box only after reviewing the release.
+   Compare both hashes with the review host before approving the environment.
+2. The GitHub-hosted job checks the draft, ciphertext, candidate, image
+   labels, source contents and hosted desktop attestation before signing or
+   pushing. It publishes sources first. If a new GHCR package starts private,
+   anonymous verification stops the job. Inspect the package and make it
+   public when authorized. Retry only the same reviewed bytes. Check existing
+   tags and drafts before retrying a partial failure.
+3. [Verify the launcher attestation](../SECURITY.md#verify-the-launcher) and
+   both image downloads on a clean, signed-out host. Follow the published
+   instructions, start a desktop and check SSH and Gliff. Update the README
+   and announcement after verification.
+4. Delete only the temporary transfer draft and its environment secret.
+   Retain the private evidence and image backups. For a regression, prepare
+   a new revision and preserve previous tags and sources.
+
+```sh
+gh release delete "$draft" --repo "$repo"
+gh secret delete OMANYWHERE_TRANSFER_PASSWORD --repo "$repo" --env release
+```
