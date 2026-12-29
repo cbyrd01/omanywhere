@@ -17,7 +17,9 @@ from hosted import REPO, check_manifest
 IMAGES = {'desktop.tar': 'image', 'sources.tar': 'source'}
 CONTENTS = (*FILES, 'candidate.json', *IMAGES)
 CHUNK = 1024**3
-MAX_PARTS = 32
+# The current pair totals 8 GiB compressed and about 30 GiB unpacked.
+# Revisit the hosted runner's disk budget before increasing this cap.
+MAX_PARTS = 12
 
 
 def crypt(source, target, password, decrypt=False):
@@ -92,6 +94,7 @@ def restore(encrypted, root, password, digest, checksum, revision):
         raise ValueError('transfer checksum mismatch')
     archive = encrypted.with_suffix('.tar')
     crypt(encrypted, archive, password, decrypt=True)
+    encrypted.unlink()
     extract(archive, root, checksum)
     archive.unlink()
     data = read(root / 'candidate.json')

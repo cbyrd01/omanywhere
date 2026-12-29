@@ -193,7 +193,8 @@ python3 -B scripts/release/transfer.py pack "$dest" "$transfer" "$review"
 Keep the two printed checksums for dispatch. Only the encrypted `part-*`
 files go in a temporary draft. Each is at most 1 GiB to fit [GitHub's asset
 limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
-The one-time password is separate. Never upload the transfer directory or
+The job accepts up to 12 GiB total and checks for 80 GiB free for staging,
+Docker storage and temporary imports. The one-time password is separate. Never upload the transfer directory or
 the desktop build's private key. Keep the review host read-only on GitHub.
 Use a trusted maintainer machine with a private copy of the transfer and
 the same checkout for the following commands.

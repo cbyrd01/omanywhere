@@ -61,7 +61,8 @@ jobs:
             sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$config"
             sudo systemctl restart docker
           fi
-          test "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 64
+          # At most two 12 GiB transfer copies, plus Docker layers and load scratch.
+          test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge "$((80 * 1024**3))"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5

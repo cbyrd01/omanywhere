@@ -45,8 +45,9 @@ pkgname = example
 class TransferTests(unittest.TestCase):
     def test_require_exact_private_draft(self):
         info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
-                    assets=[dict(id=i, state='uploaded', size=1, name=f'part-{i:03d}') for i in [1, 0]])
-        self.assertEqual([a['id'] for a in transfer.parts(info, CHECK, 'head')], [0, 1])
+                    assets=[dict(id=3, state='uploaded', size=1, name='part-001'),
+                            dict(id=9, state='uploaded', size=1, name='part-000')])
+        self.assertEqual([a['id'] for a in transfer.parts(info, CHECK, 'head')], [9, 3])
         for bad in [dict(draft=False), dict(tag_name='release'), dict(target_commitish='old'),
                     dict(assets=[]), dict(assets=info['assets'][:1]), dict(assets=info['assets'] * 2),
                     dict(assets=[dict(info['assets'][1], size=transfer.CHUNK + 1)])]:
@@ -61,7 +62,7 @@ class TransferTests(unittest.TestCase):
                 out.mkdir()
                 with tarfile.open(archive, 'w') as tar:
                     for name in (*transfer.CONTENTS, extra):
-                        if not name:
+                        if not name or (extra == 'link' and name == 'desktop.tar'):
                             continue
                         member = tarfile.TarInfo(name if name != 'link' else 'desktop.tar')
                         if name == 'link':
@@ -84,7 +85,8 @@ class TransferTests(unittest.TestCase):
                        TRANSFER_SHA256=CHECK, REVIEWED_SHA256=CHECK,
                        RELEASE_ROOT=tmp, RELEASE_VERSION='v4.6.3-r2')
             info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
-                        assets=[dict(id=i, state='uploaded', size=1, name=f'part-{i:03d}') for i in [1, 0]])
+                        assets=[dict(id=3, state='uploaded', size=1, name='part-001'),
+                                dict(id=9, state='uploaded', size=1, name='part-000')])
 
             def chunk(cmd, stdout, check):
                 self.assertNotIn('TRANSFER_PASSWORD', os.environ)
@@ -92,7 +94,7 @@ class TransferTests(unittest.TestCase):
 
             def restore(path, root, password, *args):
                 self.assertEqual(password, CHECK)
-                self.assertEqual(path.read_bytes(), b'01')
+                self.assertEqual(path.read_bytes(), b'93')
                 self.assertEqual(root, Path(tmp) / 'v4.6.3-r2')
 
             with (patch.dict(os.environ, env), patch('transfer.subprocess.run', side_effect=chunk),
