@@ -10,6 +10,14 @@ on:
         description: 'Reviewed SHA-256 of candidate.json'
         required: true
         type: string
+      draft:
+        description: 'Numeric ID of the encrypted transfer draft'
+        required: true
+        type: string
+      transfer:
+        description: 'SHA-256 of the encrypted transfer from the review host'
+        required: true
+        type: string
       approved:
         description: 'I reviewed the tests, distribution rights, sources and notices and authorize publication'
         type: boolean
@@ -29,7 +37,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.actor == 'cbyrd01' && inputs.approved
     environment: release
-    runs-on: [self-hosted, linux, x64, omanywhere-release]
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
     permissions:
       contents: write
@@ -40,9 +48,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Prepare the hosted Docker store
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup \
+            /usr/share/swift /opt/hostedtoolcache
+          df -h /
+          if ! docker info --format '{{json .DriverStatus}}' | grep io.containerd.snapshotter; then
+            sudo mkdir -p /etc/docker
+            config=/etc/docker/daemon.json
+            if ! sudo test -f "$config"; then echo '{}' | sudo tee "$config" >/dev/null; fi
+            sudo cat "$config" | jq '.features["containerd-snapshotter"] = true' > "$RUNNER_TEMP/daemon.json"
+            sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$config"
+            sudo systemctl restart docker
+          fi
+          # At most two 12 GiB transfer copies, plus Docker layers and load scratch.
+          test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge "$((80 * 1024**3))"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Restore the reviewed images without rebuilding
+        env:
+          TRANSFER_PASSWORD: ${{ secrets.OMANYWHERE_TRANSFER_PASSWORD }}
+          TRANSFER_DRAFT: ${{ inputs.draft }}
+          TRANSFER_SHA256: ${{ inputs.transfer }}
+          RELEASE_ROOT: ${{ runner.temp }}/release
+          RELEASE_VERSION: ${{ inputs.version }}
+          REVIEWED_SHA256: ${{ inputs.checksum }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release/transfer.py receive
       - name: Verify candidate, publish sources, then release the desktop
         env:
-          RELEASE_ROOT: ${{ vars.RELEASE_ROOT }}
+          RELEASE_ROOT: ${{ runner.temp }}/release
           RELEASE_VERSION: ${{ inputs.version }}
           REVIEWED_SHA256: ${{ inputs.checksum }}
           GH_TOKEN: ${{ github.token }}
