@@ -133,8 +133,9 @@ online. The theme asks lazy.nvim to install the plugin.
 
 The [release tags](https://github.com/cbyrd01/omanywhere/releases) track Omarchy. In
 `v4.6.3-r2`, `4.6.3` is the Omarchy version and `r2` is the Omanywhere revision.
-This was the first release with a prebuilt desktop. Earlier releases require a
-[local build](#build-from-source).
+This was the first release with a prebuilt desktop. To build an earlier release,
+clone its tag first (for example, `git clone --branch v4.6.3-r1 https://github.com/cbyrd01/omanywhere.git`),
+then run `make image` in the checkout.
 
 Run `omanywhere status desk` to see which release you're running. A desktop keeps
 its saved version across restarts. See [Using a published image](docs/usage.md#using-a-published-image)
