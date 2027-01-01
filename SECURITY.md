@@ -65,8 +65,11 @@ confirms that the release workflow approved that digest for your version.
 
 ## Supported versions
 
-Omanywhere is at version 0. There are no supported releases. Fixes land on `main`; rebuild the
-image from it.
+Omanywhere is experimental. There are no supported releases. Fixes land on
+`main`. Check the
+[release notes](https://github.com/cbyrd01/omanywhere/releases) for the commit
+used to build each desktop. If you need a fix before the next release,
+[build from source](README.md#build-from-source).
 
 ## Upstream
 

@@ -10,16 +10,13 @@ or even a GPU. The image uses Omarchy's packages with a few [changes to the defa
 
 ## Quick start
 
-Omanywhere is experimental. You'll need a Linux x86-64 host with Docker 29 or
-newer and a key in your SSH agent. To download a prebuilt desktop, install
-curl and [Cosign 3](docs/usage.md#using-a-published-image) on the host.
-Allow about 12 GB for the desktop. These commands assume a
-[supported GPU](docs/usage.md#cpu-and-gpu-hosts).
-For CPU-only servers or a different SSH key, see [other hosts and SSH keys](#other-hosts-and-ssh-keys).
+You can start a desktop from a [prebuilt image](https://github.com/cbyrd01/omanywhere/releases/latest).
+On the Linux x86-64 host, you'll need Docker 29 or newer, curl,
+[Cosign 3](docs/usage.md#using-a-published-image) and a key in your SSH agent.
+Allow about 12 GB for the desktop. Omanywhere is experimental.
 
-> **Before the first container release**, [build from source](#build-from-source).
-> The two shortcuts below need a [release](https://github.com/cbyrd01/omanywhere/releases)
-> with a desktop image and a `run` download.
+The commands below assume a [supported GPU](docs/usage.md#cpu-and-gpu-hosts).
+For a CPU-only server or a different SSH key, see [other hosts and SSH keys](#other-hosts-and-ssh-keys).
 
 ### Install and start a desktop
 
@@ -95,7 +92,7 @@ On Arch Linux, `sudo bin/omanywhere-host setup` can install Docker and `make` an
 the host for your hardware. It asks first. Installing packages runs a full system upgrade.
 See [Setting up a host](docs/usage.md#setting-up-a-host) for Docker access and NVIDIA drivers.
 
-For a source-only release, run `make image` to build `omanywhere:dev`. Then choose how to start the desktop.
+With curl and [Cosign 3](docs/usage.md#using-a-published-image) installed, choose the command for your host.
 
 - **AMD, Intel or NVIDIA (via CDI)**. Run `bin/omanywhere up desk`. If the GPU is on a server
   with no display of its own, see [DRM master](docs/usage.md#drm-master) for when to add
@@ -135,8 +132,15 @@ online. The theme asks lazy.nvim to install the plugin.
 ## Versions and updates
 
 The [release tags](https://github.com/cbyrd01/omanywhere/releases) track Omarchy. In
-`v4.6.3-r1`, `4.6.3` is the Omarchy version we tested and `r1` is the Omanywhere revision.
-A fresh build installs what Omarchy's stable channel ships on the day you build it.
+`v4.6.3-r2`, `4.6.3` is the Omarchy version and `r2` is the Omanywhere revision.
+This was the first release with a prebuilt desktop. Earlier releases require a
+[local build](#build-from-source).
+
+Run `omanywhere status desk` to see which release you're running. A desktop keeps
+its saved version across restarts. See [Using a published image](docs/usage.md#using-a-published-image)
+for how to switch versions or select a release when you have a local build.
+
+A fresh local build installs what Omarchy's stable channel ships on the day you build it.
 Docker can reuse older packages from its cache. To build from the current channel and
 check which version you got, run
 
@@ -145,8 +149,8 @@ make image FRESH=1
 docker run --rm --entrypoint pacman omanywhere:dev -Q omarchy
 ```
 
-For releases with a desktop image, see [Using a published image](docs/usage.md#using-a-published-image).
-To move an existing desktop to the new image, [recreate the container](#stop-or-recreate-a-desktop).
+To move an existing desktop to a new local build, [recreate the container](#stop-or-recreate-a-desktop)
+and [select the local image](docs/usage.md#using-a-published-image).
 
 ## Stop or recreate a desktop
 

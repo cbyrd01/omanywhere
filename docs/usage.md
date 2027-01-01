@@ -8,10 +8,10 @@ holds one stock Omarchy desktop for one owner. You reach it with ssh, and you se
 
 The examples use `bin/omanywhere` in a clone or unpacked download. After the
 [quick install](../README.md#install-and-start-a-desktop), use `~/.local/bin/omanywhere`
-instead. You need a Linux x86-64 host with Docker 29
-or newer. For source-only releases, run `make image` first. For a
-[published desktop](#using-a-published-image), install curl and Cosign 3
-and skip the build. See [Setting up a host](#setting-up-a-host) for GPU setup.
+instead. You'll need a Linux x86-64 host with Docker 29 or newer, curl,
+[Cosign 3](#using-a-published-image) and a key in your SSH agent.
+The launcher downloads a signed desktop on first use unless you already
+have a local build. See [Setting up a host](#setting-up-a-host) for GPU setup.
 
 ```sh
 bin/omanywhere up desk         # the container omanywhere-desk
@@ -19,7 +19,7 @@ bin/omanywhere ssh-config desk >>~/.ssh/config
 gliff --headless omanywhere-desk
 ```
 
-For a release with a `run` asset, the [quick installer](../README.md#install-and-start-a-desktop)
+The [quick installer](../README.md#install-and-start-a-desktop)
 defaults to `up desk`. To choose a name or pass options on the first launch,
 give them to Bash after `-s --`. For example, with a public key on disk, run
 
@@ -92,9 +92,10 @@ On other distributions, follow the
 [Cosign installation guide](https://docs.sigstore.dev/cosign/system_config/installation/).
 Check `cosign version` before the first download.
 
-Look for a desktop image and an `image.digest` download on the
-[release page](https://github.com/cbyrd01/omanywhere/releases). Keep the
-checkout or the extracted `omanywhere.tar.gz` directories together.
+The first release with a signed desktop was
+[`v4.6.3-r2`](https://github.com/cbyrd01/omanywhere/releases/tag/v4.6.3-r2).
+For an earlier release, run `make image` first. If you downloaded
+`omanywhere.tar.gz`, keep the extracted directories together.
 
 For a new desktop, `bin/omanywhere up desk` uses `omanywhere:dev` if you've
 built it. Otherwise it uses the version shipped with the launcher, even without
