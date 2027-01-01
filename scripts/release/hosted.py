@@ -8,9 +8,10 @@ import tarfile
 import tempfile
 
 from candidate import check_image, checkout
+import draft
+from draft import REPO
 from inventory import sha
 
-REPO = 'cbyrd01/omanywhere'
 WORKFLOW = '.github/workflows/candidate.yml'
 
 
@@ -36,32 +37,48 @@ def extract_manifest(archive, digest, target):
         target.write_bytes(tar.extractfile(member).read())
 
 
-def receive(run_id, directory, version):
-    revision = checkout()
+def build_tag(run_id, revision):
     if not re.fullmatch('[1-9][0-9]*', run_id):
         raise ValueError('expected a numeric Actions run ID')
     info = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/actions/runs/{run_id}']))
     expected = dict(head_sha=revision, head_branch='main', path=WORKFLOW, conclusion='success')
     if any(info.get(k) != value for k, value in expected.items()) or info['event'] not in ('workflow_dispatch', 'push'):
         raise ValueError('expected a successful main build of this exact checkout')
+    return f"candidate-{run_id}-{info['run_attempt']}"
+
+
+def load(groups, tmp, revision, version, expected=None):
+    draft.download(groups['image.digest'], tmp / 'image.digest')
+    digest = (tmp / 'image.digest').read_text().strip()
+    if not re.fullmatch('sha256:[0-9a-f]{64}', digest) or (expected and digest != expected):
+        raise ValueError('wrong desktop digest')
+    archive = tmp / 'desktop.tar'
+    draft.download(groups['desktop'], archive)
+    verify(archive, revision)
+    manifest = tmp / 'desktop.manifest'
+    extract_manifest(archive, digest, manifest)
+    check_manifest(manifest, digest, revision)
+    subprocess.run(['docker', 'load', '--input', archive], check=True)
+    check_image(digest, version, revision)
+    return digest
+
+
+def receive(run_id, directory, version):
+    revision = checkout()
+    tag = build_tag(run_id, revision)
+    number = draft.lookup(tag)
+    actual, groups = draft.inspect(number, revision)
+    if actual != tag:
+        raise ValueError('draft does not match hosted build')
     directory.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         tmp = Path(tmp)
-        subprocess.run(['gh', 'run', 'download', run_id, '-R', REPO, '-n', 'desktop-' + version,
-                        '-D', tmp], check=True)
-        encrypted = tmp / 'desktop.tar.gpg'
-        verify(encrypted, revision)
-        digest = (tmp / 'image.digest').read_text().strip()
-        archive = tmp / 'desktop.tar'
-        subprocess.run(['gpg', '--batch', '--output', archive, '--decrypt', encrypted], check=True)
-        manifest = directory / 'desktop.manifest'
-        extract_manifest(archive, digest, manifest)
-        check_manifest(manifest, digest, revision)
-        subprocess.run(['docker', 'load', '--input', archive], check=True)
-        check_image(digest, version, revision)
+        digest = load(groups, tmp, revision, version)
+        (tmp / 'desktop.manifest').rename(directory / 'desktop.manifest')
     (directory / 'image.id').write_text(digest + '\n')
     (directory / 'build-run.txt').write_text(f'https://github.com/{REPO}/actions/runs/{run_id}\n')
-    print('Verified GitHub-hosted desktop', digest)
+    (directory / 'draft.id').write_text(number + '\n')
+    print('Verified GitHub-hosted desktop', digest, 'in draft', number)
 
 
 if __name__ == '__main__':
