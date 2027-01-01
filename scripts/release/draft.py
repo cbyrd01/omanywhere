@@ -39,7 +39,8 @@ def inspect(draft, revision, reviewed=False):
                 raise ValueError('invalid digest asset')
         elif name != f'{group}-{len(groups[group]):03d}':
             raise ValueError('missing or duplicate draft part')
-        groups[group].append(asset)
+        # GitHub also returns mutable fields such as download_count.
+        groups[group].append(dict(id=asset['id'], name=name, size=asset['size'], digest=asset.get('digest')))
     if not all(groups.values()):
         raise ValueError('incomplete draft')
     return info['tag_name'], groups

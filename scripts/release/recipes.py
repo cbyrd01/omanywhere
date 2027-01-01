@@ -80,6 +80,9 @@ def omarchy_recipe(repo, base, version, expected, dest):
     history = git('log', '--format=%H', '--diff-merges=combined', '--no-patch',
                   '--diff-filter=AM', 'HEAD', '--', recipe)
     for rev in history.decode().splitlines():
+        # Combined diffs can include merges that deleted the recipe.
+        if not git('ls-tree', rev, '--', recipe):
+            continue
         if hashlib.sha256(git('show', f'{rev}:{recipe}')).hexdigest() == expected:
             dest.write_bytes(git('archive', '--format=tar.gz', '--prefix=tree/', rev, '--', folder))
             # git archive includes the full path. Verify the packaged file as well.

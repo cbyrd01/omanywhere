@@ -103,7 +103,8 @@ class TransferTests(unittest.TestCase):
             asset = dict(id=22, state='uploaded', size=7, name='review-000', digest='sha256:' + CHECK)
             for digest in ['sha256:' + CHECK, 'sha256:' + '0' * 64]:
                 asset['digest'] = digest
-                after = dict(self.info, assets=self.info['assets'] + [asset])
+                updated = [dict(a, download_count=1) for a in self.info['assets']]
+                after = dict(self.info, assets=updated + [asset])
                 api.side_effect = [json.dumps(self.info), json.dumps(after)]
                 if digest == 'sha256:' + CHECK:
                     transfer.stage(root, '42')
@@ -552,8 +553,19 @@ class CaptureTests(unittest.TestCase):
                 git('merge', '--no-commit', 'other')
             recipe.write_bytes(b'payload')
             git('commit', '-qam', 'resolve')
+            resolved = git('rev-parse', 'HEAD')
+            git('checkout', '-qb', 'later')
+            recipe.write_text('later')
+            git('commit', '-qam', 'later')
+            git('checkout', '-q', 'main')
+            recipe.write_text('update')
+            git('commit', '-qam', 'update')
+            with self.assertRaises(subprocess.CalledProcessError):
+                git('merge', '--no-commit', 'later')
+            git('rm', '-q', str(recipe))
+            git('commit', '-qm', 'resolve by deleting recipe')
             found = recipes.omarchy_recipe(tree / '.git', 'demo', '1-1', CHECK, tree / 'out.tar.gz')
-            self.assertEqual(found, git('rev-parse', 'HEAD'))
+            self.assertEqual(found, resolved)
 
     def test_recipe_commit_and_hash(self):
         self.assertIn('/archive/1-2-3/', recipes.arch_url('libexample', BASE['version']))
