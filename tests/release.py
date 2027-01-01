@@ -26,6 +26,7 @@ import reuse
 import stable
 import hosted
 import transfer
+import draft
 
 CHECK = hashlib.sha256(b'payload').hexdigest()
 BASE = dict(base='libexample', version='1:2-3')
@@ -43,16 +44,29 @@ pkgname = example
 
 
 class TransferTests(unittest.TestCase):
+    def setUp(self):
+        self.info = dict(draft=True, tag_name='candidate-100-1', target_commitish='head', assets=[
+            dict(id=3, state='uploaded', size=1, name='desktop-001'),
+            dict(id=9, state='uploaded', size=1, name='desktop-000'),
+            dict(id=8, state='uploaded', size=72, name='image.digest')])
+
     def test_require_exact_private_draft(self):
-        info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
-                    assets=[dict(id=3, state='uploaded', size=1, name='part-001'),
-                            dict(id=9, state='uploaded', size=1, name='part-000')])
-        self.assertEqual([a['id'] for a in transfer.parts(info, CHECK, 'head')], [9, 3])
-        for bad in [dict(draft=False), dict(tag_name='release'), dict(target_commitish='old'),
-                    dict(assets=[]), dict(assets=info['assets'][:1]), dict(assets=info['assets'] * 2),
-                    dict(assets=[dict(info['assets'][1], size=transfer.CHUNK + 1)])]:
+        assets = self.info['assets']
+        with patch('draft.subprocess.check_output') as api:
+            api.return_value = json.dumps(self.info)
+            tag, groups = draft.inspect('42', 'head')
+            self.assertEqual(tag, 'candidate-100-1')
+            self.assertEqual([a['id'] for a in groups['desktop']], [9, 3])
             with self.assertRaises(ValueError):
-                transfer.parts(info | bad, CHECK, 'head')
+                draft.inspect('42', 'head', reviewed=True)
+            for bad in [dict(draft=False), dict(tag_name='release'), dict(target_commitish='old'),
+                        dict(assets=[]), dict(assets=assets[:2]), dict(assets=assets * 2),
+                        dict(assets=[assets[0], assets[2]]),
+                        dict(assets=[dict(assets[1], size=draft.CHUNK + 1), assets[2]]),
+                        dict(assets=assets + [dict(assets[1], name='review-000')])]:
+                api.return_value = json.dumps(self.info | bad)
+                with self.assertRaises(ValueError):
+                    draft.inspect('42', 'head')
 
     def test_only_expected_regular_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -62,9 +76,9 @@ class TransferTests(unittest.TestCase):
                 out.mkdir()
                 with tarfile.open(archive, 'w') as tar:
                     for name in (*transfer.CONTENTS, extra):
-                        if not name or (extra == 'link' and name == 'desktop.tar'):
+                        if not name or (extra == 'link' and name == 'sources.tar'):
                             continue
-                        member = tarfile.TarInfo(name if name != 'link' else 'desktop.tar')
+                        member = tarfile.TarInfo(name if name != 'link' else 'sources.tar')
                         if name == 'link':
                             member.type = tarfile.SYMTYPE
                             member.linkname = '/tmp'
@@ -79,37 +93,89 @@ class TransferTests(unittest.TestCase):
                     self.assertEqual({f.name for f in out.iterdir()}, set(transfer.CONTENTS))
             self.assertFalse((Path(tmp) / 'unsafe').exists())
 
-    def test_receive_orders_chunks_and_keeps_password_out_of_gh(self):
+    def test_stage_only_review_and_check_uploaded_digests(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('transfer.checkout', return_value='head'), \
+                patch('draft.subprocess.check_output') as api, patch('transfer.subprocess.run') as run:
+            root = Path(tmp)
+            (root / 'review-000').write_bytes(b'payload')
+            (root / 'digest').write_text(CHECK)
+            (root / 'other').write_text('excluded')
+            asset = dict(id=22, state='uploaded', size=7, name='review-000', digest='sha256:' + CHECK)
+            for digest in ['sha256:' + CHECK, 'sha256:' + '0' * 64]:
+                asset['digest'] = digest
+                updated = [dict(a, download_count=1) for a in self.info['assets']]
+                after = dict(self.info, assets=updated + [asset])
+                api.side_effect = [json.dumps(self.info), json.dumps(after)]
+                if digest == 'sha256:' + CHECK:
+                    transfer.stage(root, '42')
+                    run.assert_called_once_with(['gh', 'release', 'upload', 'candidate-100-1',
+                                                 '-R', draft.REPO, root / 'review-000'], check=True)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'uploaded review'):
+                        transfer.stage(root, '42')
+            run.reset_mock()
+            api.side_effect = [json.dumps(self.info)]
+            (root / 'review-000').write_text('changed')
+            with self.assertRaisesRegex(ValueError, 'transfer checksum'):
+                transfer.stage(root, '42')
+            run.assert_not_called()
+
+    def test_receive_orders_chunks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            env = dict(TRANSFER_PASSWORD=CHECK, TRANSFER_DRAFT='42', GITHUB_SHA='head',
-                       TRANSFER_SHA256=CHECK, REVIEWED_SHA256=CHECK,
-                       RELEASE_ROOT=tmp, RELEASE_VERSION='v4.6.3-r2')
-            info = dict(draft=True, tag_name='transfer-' + CHECK, target_commitish='head',
-                        assets=[dict(id=3, state='uploaded', size=1, name='part-001'),
-                                dict(id=9, state='uploaded', size=1, name='part-000')])
+            env = dict(TRANSFER_DRAFT='42', GITHUB_SHA='head', TRANSFER_SHA256=CHECK,
+                       REVIEWED_SHA256=CHECK, RELEASE_ROOT=tmp, RELEASE_VERSION='v4.6.3-r2')
+            self.info['assets'].extend([dict(id=4, state='uploaded', size=1, name='review-001'),
+                                        dict(id=5, state='uploaded', size=1, name='review-000')])
 
             def chunk(cmd, stdout, check):
-                self.assertNotIn('TRANSFER_PASSWORD', os.environ)
                 stdout.write(cmd[2].split('/')[-1].encode())
 
-            def restore(path, root, password, *args):
-                self.assertEqual(password, CHECK)
-                self.assertEqual(path.read_bytes(), b'93')
+            def restore(path, root, digest, checksum, revision, tag, groups):
+                self.assertEqual(path.read_bytes(), b'54')
+                self.assertEqual(tag, 'candidate-100-1')
                 self.assertEqual(root, Path(tmp) / 'v4.6.3-r2')
+                self.assertEqual(groups['desktop'][0]['id'], 9)
 
             with (patch.dict(os.environ, env), patch('transfer.subprocess.run', side_effect=chunk),
-                  patch('transfer.subprocess.check_output', return_value=json.dumps(info)),
+                  patch('transfer.subprocess.check_output', return_value=json.dumps(self.info)),
                   patch('transfer.restore', side_effect=restore) as receive):
                 transfer.receive()
                 receive.assert_called_once()
 
-    def test_wrong_ciphertext_never_decrypted(self):
-        with tempfile.TemporaryDirectory() as tmp, patch('transfer.crypt') as crypt:
-            encrypted = Path(tmp) / 'encrypted'
-            encrypted.write_bytes(b'changed')
+    def test_wrong_archive_never_extracted(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('transfer.extract') as extract:
+            archive = Path(tmp) / 'review.tar'
+            archive.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'transfer checksum'):
-                transfer.restore(encrypted, Path(tmp), CHECK, CHECK, CHECK, 'head')
-            crypt.assert_not_called()
+                transfer.restore(archive, Path(tmp), CHECK, CHECK, 'head', 'candidate-100-1', {})
+            extract.assert_not_called()
+
+    def test_truncated_asset_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('draft.subprocess.run'):
+            with self.assertRaisesRegex(ValueError, 'asset size'):
+                draft.download(self.info['assets'], Path(tmp) / 'desktop.tar')
+
+    def test_attest_archive_before_extract_or_load(self):
+        def download(assets, path):
+            path.write_text('sha256:' + CHECK + '\n')
+
+        with tempfile.TemporaryDirectory() as tmp, patch('draft.download', side_effect=download), \
+                patch('hosted.verify', side_effect=ValueError('no attestation')) as verify, \
+                patch('hosted.extract_manifest') as extract, patch('hosted.subprocess.run') as run:
+            with self.assertRaisesRegex(ValueError, 'no attestation'):
+                hosted.load({'image.digest': [], 'desktop': []}, Path(tmp), 'head', 'v4.6.3-r2')
+            verify.assert_called_once_with(Path(tmp) / 'desktop.tar', 'head')
+            extract.assert_not_called()
+            run.assert_not_called()
+
+    def test_wrong_desktop_rejected_before_download(self):
+        def download(assets, path):
+            path.write_text('sha256:' + CHECK + '\n')
+
+        with tempfile.TemporaryDirectory() as tmp, patch('draft.download', side_effect=download) as get:
+            with self.assertRaisesRegex(ValueError, 'desktop digest'):
+                hosted.load({'image.digest': []}, Path(tmp), 'head', 'v4.6.3-r2', 'sha256:' + '0' * 64)
+            self.assertEqual(get.call_count, 1)
 
 
 class HostedTests(unittest.TestCase):
@@ -463,6 +529,43 @@ class CaptureTests(unittest.TestCase):
             (root / 'extra.db').write_bytes(b'changed')
             with self.assertRaises(ValueError):
                 recipes.verified_inventory(root)
+
+    def test_recipe_created_during_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(['git', '-C', tree, '-c', 'user.name=Test',
+                                                '-c', 'user.email=test@example.org',
+                                                '-c', 'commit.gpgsign=false', *args]).decode().strip()
+            git('init', '-q', '-b', 'main')
+            recipe = tree / 'pkgbuilds/demo/PKGBUILD'
+            recipe.parent.mkdir(parents=True)
+            recipe.write_text('base')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            git('checkout', '-qb', 'other')
+            recipe.write_text('other')
+            git('commit', '-qam', 'other')
+            git('checkout', '-q', 'main')
+            recipe.write_text('main')
+            git('commit', '-qam', 'main')
+            with self.assertRaises(subprocess.CalledProcessError):
+                git('merge', '--no-commit', 'other')
+            recipe.write_bytes(b'payload')
+            git('commit', '-qam', 'resolve')
+            resolved = git('rev-parse', 'HEAD')
+            git('checkout', '-qb', 'later')
+            recipe.write_text('later')
+            git('commit', '-qam', 'later')
+            git('checkout', '-q', 'main')
+            recipe.write_text('update')
+            git('commit', '-qam', 'update')
+            with self.assertRaises(subprocess.CalledProcessError):
+                git('merge', '--no-commit', 'later')
+            git('rm', '-q', str(recipe))
+            git('commit', '-qm', 'resolve by deleting recipe')
+            found = recipes.omarchy_recipe(tree / '.git', 'demo', '1-1', CHECK, tree / 'out.tar.gz')
+            self.assertEqual(found, resolved)
 
     def test_recipe_commit_and_hash(self):
         self.assertIn('/archive/1-2-3/', recipes.arch_url('libexample', BASE['version']))

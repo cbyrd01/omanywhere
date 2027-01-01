@@ -12,16 +12,6 @@ if git show-ref --verify --quiet "refs/tags/$default_release"; then
 fi
 work=${RUNNER_TEMP:?}/handoff
 mkdir -m 700 "$work"
-export GNUPGHOME=$work/gnupg
-mkdir -m 700 "$GNUPGHOME"
-printf '%s\n' "${BUILD_RECIPIENT:?set the public build recipient}" > "$work/recipient.asc"
-gpg --batch --with-fingerprint --show-keys "$work/recipient.asc"
-# Catch an expired or unusable encryption key before starting the build.
-encrypt() {
-  gpg --batch --no-options --compress-algo none --recipient-file "$work/recipient.asc" \
-    --output "$1" --encrypt
-}
-echo check | encrypt "$work/check.gpg"
 unset PATCHES OMANYWHERE_IMAGE
 export IMAGE="omanywhere:review-$GITHUB_SHA"
 make image FRESH=1 PATCHES=
@@ -30,14 +20,16 @@ valid_digest "$digest"
 [[ $(docker image inspect --format '{{.Descriptor.digest}}' "$digest") == "$digest" ]]
 make -o image test IMAGE="$digest" PATCHES=
 [[ -z $(git status --porcelain) && $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
-docker save "$digest" | encrypt "$work/desktop.tar.gpg"
+docker save "$digest" | split -d -a 3 -b 1073741824 - "$work/desktop-"
+parts=("$work"/desktop-*)
+(( ${#parts[@]} < 12 )) || { echo "Desktop too large for staging" >&2; exit 1; }
 printf '%s\n' "$digest" > "$work/image.digest"
 (
   cd "$work"
-  sha256sum desktop.tar.gpg
+  cat desktop-* | sha256sum | sed 's/  -$/  desktop.tar/'
   printf '%s  ghcr.io/cbyrd01/omanywhere\n' "${digest#sha256:}"
 ) > "$work/checksums.txt"
-echo "digest=$digest" >> "$GITHUB_OUTPUT"
+echo "draft=candidate-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}" >> "$GITHUB_OUTPUT"
 echo "version=$default_release" >> "$GITHUB_OUTPUT"
 {
   echo "### Omanywhere $default_release"
@@ -45,5 +37,5 @@ echo "version=$default_release" >> "$GITHUB_OUTPUT"
   echo
   echo "Desktop manifest \`$digest\`"
   echo
-  echo "The encrypted handoff expires after three days. Publication requires separate approval."
+  echo "The temporary draft is for review only. Publication requires separate approval."
 } >> "$GITHUB_STEP_SUMMARY"

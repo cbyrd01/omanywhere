@@ -11,11 +11,11 @@ on:
         required: true
         type: string
       draft:
-        description: 'Numeric ID of the encrypted transfer draft'
+        description: 'Numeric ID of the candidate draft'
         required: true
         type: string
       transfer:
-        description: 'SHA-256 of the encrypted transfer from the review host'
+        description: 'SHA-256 of the review archive from the review host'
         required: true
         type: string
       approved:
@@ -61,14 +61,13 @@ jobs:
             sudo install -m 0644 "$RUNNER_TEMP/daemon.json" "$config"
             sudo systemctl restart docker
           fi
-          # At most two 12 GiB transfer copies, plus Docker layers and load scratch.
+          # At most 12 GiB of archives plus extracted sources, plus Docker layers and load scratch.
           test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge "$((80 * 1024**3))"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
       - name: Restore the reviewed images without rebuilding
         env:
-          TRANSFER_PASSWORD: ${{ secrets.OMANYWHERE_TRANSFER_PASSWORD }}
           TRANSFER_DRAFT: ${{ inputs.draft }}
           TRANSFER_SHA256: ${{ inputs.transfer }}
           RELEASE_ROOT: ${{ runner.temp }}/release

@@ -21,7 +21,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
-      contents: read
+      # GitHub requires contents:write even for an unpublished draft.
+      contents: write
       id-token: write
       attestations: write
     steps:
@@ -29,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Make room for the build and encrypted archive
+      - name: Make room for the build and desktop archive
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup \
             /usr/share/swift /opt/hostedtoolcache
@@ -45,24 +46,24 @@ jobs:
             sudo systemctl restart docker
           fi
           docker info --format '{{json .DriverStatus}}' | grep io.containerd.snapshotter
-      - name: Build, label, test and encrypt the exact desktop
+      - name: Build, label, test and export the exact desktop
         id: desktop
-        env:
-          BUILD_RECIPIENT: ${{ vars.OMANYWHERE_BUILD_RECIPIENT }}
         run: scripts/release/build-hosted
-      - name: Attest the desktop manifest and the encrypted archive
+      - name: Attest the desktop manifest and the desktop archive
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: ${{ runner.temp }}/handoff/checksums.txt
           push-to-registry: false
           create-storage-record: false
-      - name: Retain only ciphertext and the desktop digest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-${{ steps.desktop.outputs.version }}
-          path: |
-            ${{ runner.temp }}/handoff/desktop.tar.gpg
-            ${{ runner.temp }}/handoff/image.digest
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
+      - name: Stage the desktop in an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ steps.desktop.outputs.draft }}
+          VERSION: ${{ steps.desktop.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/handoff"
+          gh release create "$DRAFT" -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Review $VERSION ($DRAFT) · never publish" \
+            --notes "Temporary staging only. Delete after verification or rejection." \
+            image.digest desktop-*
+          echo "Staged in \`$DRAFT\`." >> "$GITHUB_STEP_SUMMARY"
